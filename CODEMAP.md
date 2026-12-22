@@ -48,7 +48,7 @@ Copy `megastructure/` (`demo/` and `test/` are optional). It needs no addons, au
 - Add a `MegaStructure` node and set its focus path to the player's ship.
 - Put the ship in group `player`, or key items ignore it.
 - Add your own WorldEnvironment and sun. The module only makes lamps inside caverns and tubes.
-- Call `MegaStructure.report_kill(world_position)` when enemies die. The method of the same name on `MegaObjectives` expects a position local to the structure.
+- Call `MegaStructure.report_kill(world_position)` when enemies die.
 - Send weapon damage to the support column's `take_damage`.
 
 ## Where to start for common jobs

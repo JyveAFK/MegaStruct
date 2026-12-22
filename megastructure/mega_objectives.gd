@@ -14,6 +14,8 @@ signal gate_opened(gate_id: int)
 signal gate_progress(gate_id: int, have: int, need: int)
 
 var layout: MegaLayout
+## Node the layout is placed under. World positions are converted through it.
+var space: Node3D
 ## Group that marks the player's bodies, so pickups ignore AI ships.
 var player_group: StringName = &"player"
 var _open: Dictionary = {}
@@ -21,8 +23,9 @@ var _progress: Dictionary = {}
 var _collected: Dictionary = {}
 
 
-func setup(p_layout: MegaLayout) -> void:
+func setup(p_layout: MegaLayout, p_space: Node3D = null) -> void:
 	layout = p_layout
+	space = p_space
 	_open.clear()
 	_progress.clear()
 	_collected.clear()
@@ -92,7 +95,8 @@ func is_support_destroyed(gate_id: int) -> bool:
 func report_kill(world_position: Vector3) -> bool:
 	if layout == null:
 		return false
-	var room := layout.room_at(world_position, layout.settings.radius())
+	var local := space.to_local(world_position) if space != null else world_position
+	var room := layout.room_at(local, layout.settings.radius())
 	if room < 0:
 		return false
 	return report_kill_in_room(room)
@@ -141,7 +145,18 @@ func describe() -> String:
 func get_state() -> Dictionary:
 	return {"open": _open.duplicate(), "progress": _progress.duplicate(), "collected": _collected.duplicate()}
 
+## Restores a saved state. Accepts one that went through JSON, which turns the
+## gate ids into strings. Gates the state does not mention are shut.
+## Call MegaStructure.set_state() instead if caverns are loaded, so the gates,
+## keys and supports on screen change too.
 func set_state(state: Dictionary) -> void:
-	_open = (state.get("open", {}) as Dictionary).duplicate()
-	_progress = (state.get("progress", {}) as Dictionary).duplicate()
+	setup(layout, space)
+	var open: Dictionary = state.get("open", {})
+	for id in open:
+		if _open.has(int(id)):
+			_open[int(id)] = bool(open[id])
+	var progress: Dictionary = state.get("progress", {})
+	for id in progress:
+		if _progress.has(int(id)):
+			_progress[int(id)] = int(progress[id])
 	_collected = (state.get("collected", {}) as Dictionary).duplicate()

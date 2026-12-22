@@ -47,6 +47,7 @@ func _run() -> void:
 	_jitter_checks()
 	await _streaming_checks()
 	await _preview_checks()
+	await _save_checks()
 	print("\n%d passed, %d failed (%d ms)" % [passed, failed, Time.get_ticks_msec() - t0])
 	quit(0 if failed == 0 else 1)
 
@@ -575,5 +576,130 @@ func _preview_checks() -> void:
 		ms.editor_clear()
 		await process_frame
 		check(ms.loaded_keys().is_empty() and ms.get_child_count() == 0, "clear removes the preview")
+		ms.queue_free()
+		await process_frame
+
+
+# ------------------------------------------- saves, custom scenes, kills ----
+
+## Packs a one-node scene, optionally with a script, to stand in for a user's part.
+func _scene_of(node: Node, source: String = "") -> PackedScene:
+	if source != "":
+		var script := GDScript.new()
+		script.source_code = source
+		script.reload()
+		node.set_script(script)
+	var scene := PackedScene.new()
+	scene.pack(node)
+	node.free()
+	return scene
+
+
+func _find_named(ms: MegaStructure, pattern: String) -> Array:
+	return ms.find_children(pattern, "", true, false).filter(func(n: Node) -> bool: return not n.is_queued_for_deletion())
+
+
+func _gate_of_type(layout: MegaLayout, type: int) -> Dictionary:
+	for g in layout.gates:
+		if g.type == type:
+			return g
+	return {}
+
+
+func _save_checks() -> void:
+	var s := MegaSettings.new()
+	s.gate_count = 3
+	var sd := -1
+	for i in range(1, 60):
+		var types := {}
+		for g in MegaLayout.generate(s, i).gates:
+			types[g.type] = true
+		if types.size() == 3:
+			sd = i
+			break
+	check(sd > 0, "found a seed with all three gate types")
+	for custom in [false, true]:
+		section("saves and kills, " + ("custom scenes" if custom else "placeholders"))
+		var ms := MegaStructure.new()
+		ms.settings = s
+		ms.structure_seed = sd
+		ms.generate_on_ready = false
+		ms.print_map = false
+		ms.log_chunks = false
+		if custom:
+			ms.parts = MegaPartSet.new()
+			ms.parts.support_scene = _scene_of(StaticBody3D.new(), "extends StaticBody3D\nsignal destroyed\n")
+			ms.parts.gate_scenes.append(_scene_of(Node3D.new()))  # no set_open: removed when it opens
+			ms.parts.key_pickup_scene = _scene_of(Area3D.new())
+		root.add_child(ms)
+		# Away from the origin and turned, so world and local positions differ.
+		ms.global_transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3(50000, 3000, -20000))
+		ms.editor_generate()
+		await _frames_until(func() -> bool: return not ms._editor_mode, 3000)
+		var g_key := _gate_of_type(ms.layout, MegaSettings.GATE_KEY_ITEMS)
+		var g_kill := _gate_of_type(ms.layout, MegaSettings.GATE_KILL_COUNT)
+		var g_sup := _gate_of_type(ms.layout, MegaSettings.GATE_DESTROY_SUPPORT)
+		var keys := "Key_%d_*" % g_key.id
+		var support := "Support_%d" % g_sup.id
+		var fresh := ms.get_state()
+		check(_find_named(ms, keys).size() == g_key.required, "all key items present at the start")
+		check(_find_named(ms, support).size() == 1, "support present at the start")
+
+		# Kills take world positions on both the structure and the objectives.
+		var kill_at := ms.to_global(ms.layout.rooms[g_kill.key_room].center)
+		check(ms.report_kill(kill_at), "structure.report_kill counts a world position")
+		check(ms.objectives.report_kill(kill_at), "objectives.report_kill counts a world position")
+		check(ms.objectives.progress_of(g_kill.id) == 2, "both kills counted once")
+
+		# Destroy the support, then unload and reload its cavern.
+		var node: Node = _find_named(ms, support)[0]
+		if custom:
+			node.emit_signal("destroyed")
+		else:
+			node.call("take_damage", 1.0e9)
+		check(ms.objectives.is_open(g_sup.id), "support gate opened")
+		ms.objectives.collect_key(g_key.id, 0)
+		var room_key := "r%d" % g_sup.key_room
+		ms._free_chunk(room_key)
+		await process_frame
+		ms._request(room_key, 0)
+		await _frames_until(func() -> bool: return ms.is_room_loaded(g_sup.key_room), 3000)
+		if custom:
+			check(_find_named(ms, support).is_empty(), "destroyed custom support stays gone after a reload")
+		else:
+			var again := _find_named(ms, support)
+			check(again.size() == 1 and again[0].hp == 0.0, "destroyed placeholder support reloads as stumps")
+		var later := ms.get_state()
+
+		# Load the fresh save: everything goes back, in the caverns already on screen.
+		ms.set_state(fresh)
+		await process_frame
+		check(not ms.objectives.is_open(g_sup.id), "loading an earlier save shuts the gate in the tracker")
+		var gates := _find_named(ms, "Gate%d" % g_sup.id)
+		check(gates.size() >= 1, "gate nodes are back (%d)" % gates.size())
+		if not custom:
+			for gate in gates:
+				check(not gate.is_open, "gate door is shut again")
+		check(_find_named(ms, keys).size() == g_key.required, "all key items are back")
+		var sup := _find_named(ms, support)
+		check(sup.size() == 1 and (custom or sup[0].hp > 0.0), "support stands again")
+		check(ms.get_route(ms.to_global(ms.layout.rooms[ms.layout.start_room].center),
+				ms.to_global(ms.layout.rooms[ms.layout.core_room].center)).is_empty(), "AI routes are shut again")
+
+		# Load the later save, after a trip through JSON as a save file would do.
+		ms.set_state(JSON.parse_string(JSON.stringify(later)))
+		await process_frame
+		check(ms.objectives.is_open(g_sup.id), "loading a later save opens the gate")
+		check(not ms.objectives.is_open(g_kill.id), "gates not opened in the save stay shut")
+		check(ms.objectives.progress_of(g_kill.id) == 2, "kill progress restored")
+		check(ms.objectives.is_key_collected(g_key.id, 0), "collected key restored")
+		check(_find_named(ms, "Key_%d_0" % g_key.id).is_empty(), "a key collected in the save is gone from the cavern")
+		if custom:
+			check(_find_named(ms, support).is_empty(), "a support destroyed in the save is gone from the cavern")
+			check(_find_named(ms, "Gate%d" % g_sup.id).is_empty(), "an opened custom gate is gone")
+		else:
+			check(_find_named(ms, support)[0].hp == 0.0, "a support destroyed in the save is broken")
+			for gate in _find_named(ms, "Gate%d" % g_sup.id):
+				check(gate.is_open, "gate door is open")
 		ms.queue_free()
 		await process_frame

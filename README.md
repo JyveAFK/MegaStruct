@@ -29,7 +29,7 @@ The demo scene (`megastructure/demo/mega_demo.tscn`) is made of ordinary nodes:
 
 | Node | What it is |
 |---|---|
-| **WorldEnvironment** and **Sun** | Lighting and fog. Edit or replace them freely; the scripts never create any. |
+| **WorldEnvironment** and **Sun** | Lighting and fog. Edit or replace them freely; the scripts only create lamps inside caverns and tubes. |
 | **MegaStructure** | The generator. Its **Settings** resource holds every size and density. **Parts** takes your own scenes. |
 | **FlyCamera** | The free-fly camera. |
 

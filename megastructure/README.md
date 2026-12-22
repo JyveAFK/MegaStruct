@@ -10,7 +10,7 @@ A seeded, streamed interior for dreadnaughts to fly through: huge cubic caverns 
 
 Demo: run `res://megastructure/demo/mega_demo.tscn`. Its keys are listed on screen. Command line options: `-- --seed 99 --ring`.
 
-The module does not create any lighting or WorldEnvironment; add those to your scene as usual (the demo scene has a WorldEnvironment and a Sun node).
+The module does not create a WorldEnvironment or sun, only lamps inside caverns and tubes; add those to your scene as usual (the demo scene has a WorldEnvironment and a Sun node).
 
 ## Editor preview
 
@@ -39,7 +39,7 @@ The preview nodes are never saved into the scene, so the `.tscn` stays tiny. The
 - Each cavern or tube becomes one `MegaChunk`: a MultiMesh per part type, one `StaticBody3D` with merged box colliders, lights, and nodes for gates, keys and anchors.
 - So MultiMesh is used for everything, chunked per cavern / tube. Streaming then frees whole caverns cleanly.
 - Tubes leading to a cavern that is not loaded yet show a fog-coloured cap at the far end.
-- The same seed always gives the same structure. Objective progress is kept separately (`get_state()` / `set_state()`), so caverns can unload and reload without losing collected keys or destroyed supports.
+- The same seed always gives the same structure. Objective progress is kept separately (`get_state()` / `set_state()`, safe to store as JSON), so caverns can unload and reload without losing collected keys or destroyed supports.
 
 Progress is reported three ways: the `progress_changed` signal, `progress_text()` for a HUD, and `[Mega]` lines in the console.
 
@@ -100,7 +100,7 @@ Single scenes:
 - `gate_scenes` (+ `gate_radius`): a root with `set_open(open, instant)` is called. Otherwise the gate is removed when it opens.
 - `substructure_scenes` (+ `substructure_scale`): your citadels / islands. One is placed at each anchor.
 - `key_pickup_scene`: an Area3D root. It is collected when a node in group `player` touches it.
-- `support_scene`: needs a `destroyed` signal on its root.
+- `support_scene`: needs a `destroyed` signal on its root. Once destroyed it does not come back when its cavern reloads.
 
 Materials and colliders set up in your scenes come through as they are.
 
@@ -147,7 +147,7 @@ POI caverns, the core, and `substructure_chance` of other caverns get a floating
 ## Tests
 
 ```
-godot --headless --script res://megastructure/test/mega_unit_checks.gd   # 23,443 checks, about 4 s
+godot --headless --script res://megastructure/test/mega_unit_checks.gd   # 23,487 checks, about 4 s
 godot --headless --script res://megastructure/test/load_all.gd           # parse every script
 ```
 
@@ -157,7 +157,7 @@ The checks cover:
 - openings inside walls and not overlapping
 - tubes not passing through caverns or each other
 - flight lanes clear of struts
-- objectives and save / load
+- objectives, save / load (including JSON) and custom gate, key and support scenes
 - streaming load / unload, end caps, collision, routes, and gate nodes
 
 ## Known limits
