@@ -10,6 +10,8 @@ var data_id: int = -1
 var body: StaticBody3D
 ## Tube end caps: 0 = a end, 1 = b end.
 var caps: Dictionary = {}
+## Feature placements already handed to the structure, so it can redo them.
+var spawned: Array = []
 var instance_count: int = 0
 var collider_count: int = 0
 var apply_ms: float = 0.0
@@ -82,6 +84,7 @@ func step(budget_usec: int) -> bool:
 				var n2 := _pieces.spawns.size()
 				var stop2 := mini(_cursor + 8, n2)
 				for i in range(_cursor, stop2):
+					spawned.append(_pieces.spawns[i])
 					_structure.call("spawn_feature", self, _pieces.spawns[i])
 				_cursor = stop2
 				if _cursor >= n2:

@@ -25,6 +25,9 @@ enum PreviewScope {
 	EVERYTHING,
 }
 
+## Marks the gate, key and support nodes inside chunks.
+const OBJECTIVE_META := &"mega_objective"
+
 signal generated(layout: MegaLayout)
 signal progress_changed(stage: String, done: int, total: int)
 ## Every cavern in the first load ring is built and the player can fly.
@@ -171,7 +174,7 @@ func generate(p_seed: int, editor_preview: bool = false) -> void:
 	objectives = MegaObjectives.new()
 	objectives.name = "Objectives"
 	add_child(objectives)
-	objectives.setup(layout)
+	objectives.setup(layout, self)
 	objectives.gate_opened.connect(_on_gate_opened)
 	_astar = null
 	if not _editor_mode or preview_exterior:
@@ -587,6 +590,7 @@ func spawn_feature(chunk: MegaChunk, sp: Dictionary) -> void:
 			node.name = "Gate%d" % gate_id
 			node.transform = xf
 			node.set_meta("gate_id", gate_id)
+			node.set_meta(OBJECTIVE_META, true)
 			chunk.add_child(node)
 			if node.has_method("set_open"):
 				node.call("set_open", objectives.is_open(gate_id), true)
@@ -620,11 +624,15 @@ func spawn_feature(chunk: MegaChunk, sp: Dictionary) -> void:
 						settings.theme_color(layout.rooms[chunk.data_id].theme))
 				node = pickup
 			node.name = "Key_%d_%d" % [sp.gate, sp.index]
+			node.set_meta(OBJECTIVE_META, true)
 			node.transform = xf
 			chunk.add_child(node)
 		"support":
 			var node: Node3D
 			var g2: int = sp.gate
+			# The placeholder shows its own stumps; a custom scene just stays gone.
+			if parts != null and parts.support_scene != null and objectives.is_support_destroyed(g2):
+				return
 			if parts != null and parts.support_scene != null:
 				node = parts.support_scene.instantiate()
 				if node.has_signal("destroyed"):
@@ -635,6 +643,7 @@ func spawn_feature(chunk: MegaChunk, sp: Dictionary) -> void:
 						collision_layer, collision_mask)
 				node = sup
 			node.name = "Support_%d" % g2
+			node.set_meta(OBJECTIVE_META, true)
 			node.transform = xf
 			chunk.add_child(node)
 		"kill_zone":
@@ -660,6 +669,20 @@ func spawn_feature(chunk: MegaChunk, sp: Dictionary) -> void:
 					(node as Node3D).scale = Vector3.ONE * parts.substructure_scale
 				anchor.add_child(node)
 			substructure_anchor.emit.call_deferred(chunk.data_id, anchor, sp.radius)
+
+
+## Rebuilds the gates, keys and supports of every loaded chunk so they match
+## the objectives. Used after loading a save.
+func _respawn_objective_features() -> void:
+	_gate_nodes.clear()
+	for chunk: MegaChunk in _chunks.values():
+		for child in chunk.get_children():
+			if child.has_meta(OBJECTIVE_META):
+				chunk.remove_child(child)
+				child.queue_free()
+		for sp: Dictionary in chunk.spawned:
+			if sp.type in ["gate", "key", "support"]:
+				spawn_feature(chunk, sp)
 
 
 func _on_gate_opened(gate_id: int) -> void:
@@ -718,7 +741,7 @@ func get_astar() -> AStar3D:
 
 ## Call when an enemy dies; counts towards kill-count gates.
 func report_kill(world_position: Vector3) -> bool:
-	return objectives.report_kill(to_local(world_position))
+	return objectives.report_kill(world_position)
 
 
 # --------------------------------------------------------------- progress ----
@@ -785,15 +808,12 @@ func _log(msg: String) -> void:
 func get_state() -> Dictionary:
 	return {"structure_seed": structure_seed, "objectives": objectives.get_state()}
 
-## Restores a saved state (regenerates if the structure_seed differs).
+## Restores a saved state (regenerates if the structure_seed differs). Gates,
+## keys and supports in caverns that are already loaded change to match.
 func set_state(state: Dictionary) -> void:
 	if int(state.get("structure_seed", structure_seed)) != structure_seed or layout == null:
 		generate(int(state.get("structure_seed", structure_seed)))
 	objectives.set_state(state.get("objectives", {}))
-	for g in layout.gates:
-		if objectives.is_open(g.id):
-			for node in _gate_nodes.get(g.id, []):
-				if is_instance_valid(node) and node.has_method("set_open"):
-					node.call("set_open", true, true)
+	_respawn_objective_features()
 	_astar = null
 	_last_focus = Vector3.INF
