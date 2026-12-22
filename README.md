@@ -1,6 +1,6 @@
 # Megastructure Demo (standalone)
 
-Open this folder in Godot 4.3 or later (Project Manager > Import > pick `project.godot`) and press **F5**. Nothing else is needed.
+Open this folder in Godot 4.8 or later (Project Manager > Import > pick `project.godot`) and press **F5**. Nothing else is needed.
 
 You start inside the first cavern with a fly camera. Keys are shown on screen:
 
@@ -30,12 +30,12 @@ The demo scene (`megastructure/demo/mega_demo.tscn`) is made of ordinary nodes:
 | Node | What it is |
 |---|---|
 | **WorldEnvironment** and **Sun** | Lighting and fog. Edit or replace them freely; the scripts only create lamps inside caverns and tubes. |
-| **MegaStructure** | The generator. Its **Settings** resource holds every size and density. **Parts** takes your own scenes. |
+| **MegaStructure** | The generator. Its `objSettings` resource holds every size and density. `objParts` takes your own scenes. |
 | **FlyCamera** | The free-fly camera. |
 
-**See it in the editor:** select MegaStructure, open **Editor Preview** in the Inspector and tick **Generate Preview**. Change **Structure Seed** and the preview rebuilds automatically. After changing other settings, tick Generate Preview again.
+**See it in the editor:** select MegaStructure, open **Editor Preview** in the Inspector and press **Generate Preview**. Change `intStructureSeed` and the preview rebuilds automatically. After changing other settings, press Generate Preview again.
 
-**Z-fighting:** `jitter_position` and `jitter_scale` in Settings (Anti z-fighting group) control the small seeded wiggle that stops coplanar faces flickering.
+**Z-fighting:** `fltJitterPosition` and `fltJitterScale` in the settings (Anti z-fighting group) control the small seeded wiggle that stops coplanar faces flickering.
 
 Command line: `godot -- --seed 99 --ring`
 

@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://megastructure/demo/mega_demo.gd" id="1_n1bqc"]
 [ext_resource type="Script" path="res://megastructure/mega_structure.gd" id="2_7tf4h"]
@@ -25,56 +25,6 @@ fog_aerial_perspective = 0.2
 
 [sub_resource type="Resource" id="Resource_t2v8i"]
 script = ExtResource("3_vj5uo")
-master_scale = 1.0
-cavern_size = Vector3(2000, 2000, 2000)
-size_variation = 0.25
-tube_gap = 1200.0
-tube_radius = 220.0
-wall_tiles = 20
-layout_mode = 0
-grid_size = Vector3i(5, 3, 5)
-core_cells = Vector3i(2, 1, 2)
-rings = 3
-ring_base_count = 6
-core_scale = 2.0
-ring_height_jitter = 350.0
-fill = 0.62
-branchiness = 0.35
-loop_chance = 0.14
-vertical_bias = 0.45
-passage_chance = 0.4
-winding_chance = 0.5
-wind_amount = 0.6
-poi_chance = 0.2
-gate_count = 2
-gate_types = 7
-key_items_per_gate = 3
-kills_required = Vector2i(6, 14)
-support_hp = 2000.0
-strut_density = 1.0
-truss_chance = 0.45
-spike_density = 1.0
-platform_density = 1.0
-cable_density = 1.0
-wall_relief = 1.0
-wall_collision_follows_relief = true
-glow_slots = 2
-lane_clearance = 1.7
-substructure_chance = 0.3
-substructure_radius = 0.13
-substructure_tethers = true
-tube_sides = 4
-tube_segment = 0.7
-tube_rib_every = 3
-jitter_position = 0.35
-jitter_scale = 0.003
-themes = Array[Color]([Color(0.55, 0.85, 0.7, 1), Color(0.9, 0.3, 0.2, 1), Color(1, 0.65, 0.3, 1), Color(0.45, 0.75, 0.9, 1), Color(0.8, 0.85, 0.45, 1)])
-wall_color = Color(0.2, 0.22, 0.23, 1)
-room_lights = true
-light_energy = 4.0
-room_fog = false
-room_fog_density = 0.0006
-exterior_tiles = 28
 
 [node name="MegaDemo" type="Node3D"]
 script = ExtResource("1_n1bqc")
@@ -89,30 +39,27 @@ light_energy = 0.35
 
 [node name="MegaStructure" type="Node3D" parent="."]
 script = ExtResource("2_7tf4h")
-settings = SubResource("Resource_t2v8i")
-parts = null
-structure_seed = 1234
-focus_path = NodePath("")
-generate_on_ready = false
-generate_preview = false
-clear_preview = false
-preview_scope = 2
-preview_exterior = false
-preview_on_load = false
-load_hops = 1
-unload_hops = 2
-frame_budget_ms = 4.0
-use_threads = true
-void_color = Color(0.06, 0.08, 0.08, 1)
-collision_layer = 1
-collision_mask = 0
-print_map = true
-log_chunks = true
+objSettings = SubResource("Resource_t2v8i")
+objParts = null
+intStructureSeed = 1234
+strFocusPath = NodePath("")
+bolGenerateOnReady = false
+intPreviewScope = 2
+bolPreviewExterior = false
+intLoadHops = 1
+intUnloadHops = 2
+fltFrameBudgetMs = 4.0
+bolUseThreads = true
+colVoid = Color(0.06, 0.08, 0.08, 1)
+intCollisionLayer = 1
+intCollisionMask = 0
+bolPrintMap = true
+bolLogChunks = true
 
 [node name="FlyCamera" type="CharacterBody3D" parent="."]
 script = ExtResource("4_x1qxl")
-cruise_speed = 350.0
-boost_multiplier = 5.0
-accel = 4.0
-mouse_sensitivity = 0.0025
-radius = 20.0
+fltCruiseSpeed = 350.0
+fltBoostMultiplier = 5.0
+fltAccel = 4.0
+fltMouseSensitivity = 0.0025
+fltRadius = 20.0

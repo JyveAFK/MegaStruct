@@ -1,11 +1,11 @@
-; Megastructure demo - standalone Godot 4 project (made for 4.3, opens in later 4.x).
+; Megastructure demo - standalone Godot 4 project (made for 4.8).
 config_version=5
 
 [application]
 config/name="Megastructure Demo"
 config/description="Seeded, streamed megastructure interior to fly through."
 run/main_scene="res://megastructure/demo/mega_demo.tscn"
-config/features=PackedStringArray("4.3", "Forward Plus")
+config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
 
 [display]

@@ -6,165 +6,165 @@ extends RefCounted
 
 ## variants[cat] = Array of { meshes: [[Mesh, Transform3D, Material]], inv_size: Vector3,
 ##                            shapes: [[Shape3D, Transform3D]], scene: PackedScene, mode: int }
-var variants: Array = []
-var parts: MegaPartSet
-var wall_material: Material
-var glow_material: Material
-var cable_material: Material
-var cap_material: Material
-var _box: BoxMesh
-var _scaled_shapes: Dictionary = {}
+var dicVariantArray: Array = []
+var objParts: MegaPartSet
+var resWallMaterial: Material
+var resGlowMaterial: Material
+var resCableMaterial: Material
+var resCapMaterial: Material
+var _resBox: BoxMesh
+var _dicScaledShapes: Dictionary = {}
 
 
-func _init(p_parts: MegaPartSet, fog_color: Color) -> void:
-	parts = p_parts
-	_box = BoxMesh.new()
-	_box.size = Vector3.ONE
-	wall_material = _make_wall_material()
-	if parts != null and parts.placeholder_material != null:
-		wall_material = parts.placeholder_material
-	var glow := StandardMaterial3D.new()
-	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.vertex_color_use_as_albedo = true
-	glow_material = glow
-	var cable := StandardMaterial3D.new()
-	cable.vertex_color_use_as_albedo = true
-	cable.roughness = 0.6
-	cable_material = cable
-	var cap := StandardMaterial3D.new()
-	cap.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cap.albedo_color = fog_color
-	cap_material = cap
-	var spike := CylinderMesh.new()
-	spike.top_radius = 0.0
-	spike.bottom_radius = 0.5
-	spike.height = 1.0
-	spike.radial_segments = 5
-	spike.rings = 1
-	for cat in MegaPieces.CAT_COUNT:
-		var list: Array = []
-		var scenes: Array[PackedScene] = []
-		if parts != null:
-			scenes = parts.scenes_for(cat)
-		for scene in scenes:
-			if scene == null:
+func _init(objNewParts: MegaPartSet, colFog: Color) -> void:
+	objParts = objNewParts
+	_resBox = BoxMesh.new()
+	_resBox.size = Vector3.ONE
+	resWallMaterial = _make_wall_material()
+	if objParts != null and objParts.resPlaceholderMaterial != null:
+		resWallMaterial = objParts.resPlaceholderMaterial
+	var resGlow := StandardMaterial3D.new()
+	resGlow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	resGlow.vertex_color_use_as_albedo = true
+	resGlowMaterial = resGlow
+	var resCable := StandardMaterial3D.new()
+	resCable.vertex_color_use_as_albedo = true
+	resCable.roughness = 0.6
+	resCableMaterial = resCable
+	var resCap := StandardMaterial3D.new()
+	resCap.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	resCap.albedo_color = colFog
+	resCapMaterial = resCap
+	var resSpike := CylinderMesh.new()
+	resSpike.top_radius = 0.0
+	resSpike.bottom_radius = 0.5
+	resSpike.height = 1.0
+	resSpike.radial_segments = 5
+	resSpike.rings = 1
+	for intCategory in MegaPieces.CAT_COUNT:
+		var dicEntryArray: Array = []
+		var resSceneArray: Array[PackedScene] = []
+		if objParts != null:
+			resSceneArray = objParts.scenes_for(intCategory)
+		for resScene in resSceneArray:
+			if resScene == null:
 				continue
-			var v := _from_scene(scene, parts.size_for(cat), parts.mode_for(cat))
-			if not v.is_empty():
-				list.append(v)
-		if list.is_empty():
-			var mesh: Mesh = _box
-			var mat: Material = wall_material
-			match cat:
+			var dicVariant := _from_scene(resScene, objParts.size_for(intCategory), objParts.mode_for(intCategory))
+			if not dicVariant.is_empty():
+				dicEntryArray.append(dicVariant)
+		if dicEntryArray.is_empty():
+			var resMesh: Mesh = _resBox
+			var resMaterial: Material = resWallMaterial
+			match intCategory:
 				MegaPieces.Cat.SPIKE:
-					mesh = spike
+					resMesh = resSpike
 				MegaPieces.Cat.LIGHT, MegaPieces.Cat.GLOW:
-					mat = glow_material
+					resMaterial = resGlowMaterial
 				MegaPieces.Cat.CABLE:
-					mat = cable_material
-			list.append({"meshes": [[mesh, Transform3D.IDENTITY, mat]], "inv_size": Vector3.ONE,
+					resMaterial = resCableMaterial
+			dicEntryArray.append({"meshes": [[resMesh, Transform3D.IDENTITY, resMaterial]], "inv_size": Vector3.ONE,
 					"shapes": [], "scene": null, "mode": MegaPartSet.Mode.BATCHED, "placeholder": true})
-		variants.append(list)
+		dicVariantArray.append(dicEntryArray)
 
 
 func _make_wall_material() -> Material:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 0.92
-	m.metallic = 0.1
+	var resWall := StandardMaterial3D.new()
+	resWall.vertex_color_use_as_albedo = true
+	resWall.roughness = 0.92
+	resWall.metallic = 0.1
 	# Faint world-space grime so huge flat panels are not perfectly uniform.
-	var noise := FastNoiseLite.new()
-	noise.noise_type = FastNoiseLite.TYPE_CELLULAR
-	noise.frequency = 0.02
-	noise.fractal_octaves = 3
-	var tex := NoiseTexture2D.new()
-	tex.width = 256
-	tex.height = 256
-	tex.seamless = true
-	tex.noise = noise
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.72, 0.72, 0.72))
-	ramp.set_color(1, Color(1.0, 1.0, 1.0))
-	tex.color_ramp = ramp
-	m.albedo_texture = tex
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3.ONE * 0.004
-	return m
+	var resNoise := FastNoiseLite.new()
+	resNoise.noise_type = FastNoiseLite.TYPE_CELLULAR
+	resNoise.frequency = 0.02
+	resNoise.fractal_octaves = 3
+	var resTexture := NoiseTexture2D.new()
+	resTexture.width = 256
+	resTexture.height = 256
+	resTexture.seamless = true
+	resTexture.noise = resNoise
+	var resRamp := Gradient.new()
+	resRamp.set_color(0, Color(0.72, 0.72, 0.72))
+	resRamp.set_color(1, Color(1.0, 1.0, 1.0))
+	resTexture.color_ramp = resRamp
+	resWall.albedo_texture = resTexture
+	resWall.uv1_triplanar = true
+	resWall.uv1_world_triplanar = true
+	resWall.uv1_scale = Vector3.ONE * 0.004
+	return resWall
 
 
 ## Pulls meshes and collision shapes out of a scene, relative to its root.
-func _from_scene(scene: PackedScene, authored: Vector3, mode: int) -> Dictionary:
-	var inv := Vector3(1.0 / maxf(authored.x, 0.001), 1.0 / maxf(authored.y, 0.001), 1.0 / maxf(authored.z, 0.001))
-	var out := {"meshes": [], "inv_size": inv, "shapes": [], "scene": scene, "mode": mode, "placeholder": false}
-	var root := scene.instantiate()
-	if root == null:
+func _from_scene(resScene: PackedScene, vc3AuthoredSize: Vector3, intMode: int) -> Dictionary:
+	var vc3InverseSize := Vector3(1.0 / maxf(vc3AuthoredSize.x, 0.001), 1.0 / maxf(vc3AuthoredSize.y, 0.001), 1.0 / maxf(vc3AuthoredSize.z, 0.001))
+	var dicVariant := {"meshes": [], "inv_size": vc3InverseSize, "shapes": [], "scene": resScene, "mode": intMode, "placeholder": false}
+	var nodRoot := resScene.instantiate()
+	if nodRoot == null:
 		return {}
-	var stack: Array[Node] = [root]
-	while not stack.is_empty():
-		var node: Node = stack.pop_back()
-		for child in node.get_children():
-			stack.append(child)
-		if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
-			var mi := node as MeshInstance3D
-			var mesh := mi.mesh
-			var needs_copy := false
-			for si in mesh.get_surface_count():
-				if mi.get_surface_override_material(si) != null:
-					needs_copy = true
-			if needs_copy:
-				mesh = mesh.duplicate()
-				for si in mesh.get_surface_count():
-					var om := mi.get_surface_override_material(si)
-					if om != null:
-						mesh.surface_set_material(si, om)
-			out.meshes.append([mesh, _relative(node, root), mi.material_override])
-		elif node is CollisionShape3D and (node as CollisionShape3D).shape != null:
-			out.shapes.append([(node as CollisionShape3D).shape, _relative(node, root)])
-	root.free()
-	if out.meshes.is_empty() and mode != MegaPartSet.Mode.FULL_SCENES:
-		push_warning("MegaPartSet: %s has no MeshInstance3D, so it cannot be batched." % scene.resource_path)
+	var nodStackArray: Array[Node] = [nodRoot]
+	while not nodStackArray.is_empty():
+		var nodNode: Node = nodStackArray.pop_back()
+		for nodChild in nodNode.get_children():
+			nodStackArray.append(nodChild)
+		if nodNode is MeshInstance3D and (nodNode as MeshInstance3D).mesh != null:
+			var nodMesh := nodNode as MeshInstance3D
+			var resMesh := nodMesh.mesh
+			var bolNeedsCopy := false
+			for intSurface in resMesh.get_surface_count():
+				if nodMesh.get_surface_override_material(intSurface) != null:
+					bolNeedsCopy = true
+			if bolNeedsCopy:
+				resMesh = resMesh.duplicate()
+				for intSurface in resMesh.get_surface_count():
+					var resOverride := nodMesh.get_surface_override_material(intSurface)
+					if resOverride != null:
+						resMesh.surface_set_material(intSurface, resOverride)
+			dicVariant.meshes.append([resMesh, _relative(nodNode, nodRoot), nodMesh.material_override])
+		elif nodNode is CollisionShape3D and (nodNode as CollisionShape3D).shape != null:
+			dicVariant.shapes.append([(nodNode as CollisionShape3D).shape, _relative(nodNode, nodRoot)])
+	nodRoot.free()
+	if dicVariant.meshes.is_empty() and intMode != MegaPartSet.Mode.FULL_SCENES:
+		push_warning("MegaPartSet: %s has no MeshInstance3D, so it cannot be batched." % resScene.resource_path)
 		return {}
-	return out
+	return dicVariant
 
 
-static func _relative(node: Node, root: Node) -> Transform3D:
-	var xf := Transform3D.IDENTITY
-	var cur := node
-	while cur != null and cur != root:
-		if cur is Node3D:
-			xf = (cur as Node3D).transform * xf
-		cur = cur.get_parent()
-	return xf
+static func _relative(nodNode: Node, nodRoot: Node) -> Transform3D:
+	var trnTransform := Transform3D.IDENTITY
+	var nodCurrent := nodNode
+	while nodCurrent != null and nodCurrent != nodRoot:
+		if nodCurrent is Node3D:
+			trnTransform = (nodCurrent as Node3D).transform * trnTransform
+		nodCurrent = nodCurrent.get_parent()
+	return trnTransform
 
 
 ## A copy of a collision shape stretched by a per-axis scale (cached).
-func scaled_shape(shape: Shape3D, scale: Vector3) -> Shape3D:
-	var key := "%d|%.2f|%.2f|%.2f" % [shape.get_instance_id(), scale.x, scale.y, scale.z]
-	if _scaled_shapes.has(key):
-		return _scaled_shapes[key]
-	var result: Shape3D = shape
-	if shape is BoxShape3D:
-		var b := BoxShape3D.new()
-		b.size = (shape as BoxShape3D).size * scale
-		result = b
-	elif shape is ConvexPolygonShape3D:
-		var cv := ConvexPolygonShape3D.new()
-		var pts := (shape as ConvexPolygonShape3D).points
-		for i in pts.size():
-			pts[i] = pts[i] * scale
-		cv.points = pts
-		result = cv
-	elif shape is ConcavePolygonShape3D:
-		var cc := ConcavePolygonShape3D.new()
-		var faces := (shape as ConcavePolygonShape3D).get_faces()
-		for i in faces.size():
-			faces[i] = faces[i] * scale
-		cc.set_faces(faces)
-		result = cc
-	elif shape is SphereShape3D:
-		var sp := SphereShape3D.new()
-		sp.radius = (shape as SphereShape3D).radius * maxf(scale.x, maxf(scale.y, scale.z))
-		result = sp
-	_scaled_shapes[key] = result
-	return result
+func scaled_shape(resShape: Shape3D, vc3Scale: Vector3) -> Shape3D:
+	var strKey := "%d|%.2f|%.2f|%.2f" % [resShape.get_instance_id(), vc3Scale.x, vc3Scale.y, vc3Scale.z]
+	if _dicScaledShapes.has(strKey):
+		return _dicScaledShapes[strKey]
+	var resResult: Shape3D = resShape
+	if resShape is BoxShape3D:
+		var resBox := BoxShape3D.new()
+		resBox.size = (resShape as BoxShape3D).size * vc3Scale
+		resResult = resBox
+	elif resShape is ConvexPolygonShape3D:
+		var resConvex := ConvexPolygonShape3D.new()
+		var vc3PointArray := (resShape as ConvexPolygonShape3D).points
+		for intIndex in vc3PointArray.size():
+			vc3PointArray[intIndex] = vc3PointArray[intIndex] * vc3Scale
+		resConvex.points = vc3PointArray
+		resResult = resConvex
+	elif resShape is ConcavePolygonShape3D:
+		var resConcave := ConcavePolygonShape3D.new()
+		var vc3FaceVertexArray := (resShape as ConcavePolygonShape3D).get_faces()
+		for intIndex in vc3FaceVertexArray.size():
+			vc3FaceVertexArray[intIndex] = vc3FaceVertexArray[intIndex] * vc3Scale
+		resConcave.set_faces(vc3FaceVertexArray)
+		resResult = resConcave
+	elif resShape is SphereShape3D:
+		var resSphere := SphereShape3D.new()
+		resSphere.radius = (resShape as SphereShape3D).radius * maxf(vc3Scale.x, maxf(vc3Scale.y, vc3Scale.z))
+		resResult = resSphere
+	_dicScaledShapes[strKey] = resResult
+	return resResult
