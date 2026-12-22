@@ -1,6 +1,6 @@
 # Code map
 
-A Godot 4.3+ GDScript project that generates a huge fly-through interior: caverns joined by tubes, with locked gates. All code is in `megastructure/`. Settings, signals and usage are in [megastructure/README.md](megastructure/README.md); demo keys are in [README.md](README.md).
+A Godot 4.8+ GDScript project that generates a huge fly-through interior: caverns joined by tubes, with locked gates. All code is in `megastructure/`. Settings, signals and usage are in [megastructure/README.md](megastructure/README.md); demo keys are in [README.md](README.md).
 
 ## How it fits together
 
@@ -48,7 +48,7 @@ Copy `megastructure/` (`demo/` and `test/` are optional). It needs no addons, au
 - Add a `MegaStructure` node and set its focus path to the player's ship.
 - Put the ship in group `player`, or key items ignore it.
 - Add your own WorldEnvironment and sun. The module only makes lamps inside caverns and tubes.
-- Call `MegaStructure.report_kill(world_position)` when enemies die.
+- Call `MegaStructure.report_kill(world position)` when enemies die.
 - Send weapon damage to the support column's `take_damage`.
 
 ## Where to start for common jobs

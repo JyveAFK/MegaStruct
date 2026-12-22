@@ -3,26 +3,26 @@ extends SceneTree
 ##   godot --headless --script res://megastructure/test/mega_unit_checks.gd
 ## Exit code 0 = all passed.
 
-var passed := 0
-var failed := 0
-var _section := ""
+var intPassed := 0
+var intFailed := 0
+var _strSection := ""
 
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 
-func check(cond: bool, what: String) -> void:
-	if cond:
-		passed += 1
+func check(bolCondition: bool, strWhat: String) -> void:
+	if bolCondition:
+		intPassed += 1
 	else:
-		failed += 1
-		print("  FAIL [%s] %s" % [_section, what])
+		intFailed += 1
+		print("  FAIL [%s] %s" % [_strSection, strWhat])
 
 
-func section(name: String) -> void:
-	_section = name
-	print("-- " + name)
+func section(strName: String) -> void:
+	_strSection = strName
+	print("-- " + strName)
 
 
 func grid_settings() -> MegaSettings:
@@ -30,17 +30,17 @@ func grid_settings() -> MegaSettings:
 
 
 func ring_settings() -> MegaSettings:
-	var s := MegaSettings.new()
-	s.layout_mode = MegaSettings.LayoutMode.RING_MAZE
-	return s
+	var objSettings := MegaSettings.new()
+	objSettings.intLayoutMode = MegaSettings.LayoutMode.RING_MAZE
+	return objSettings
 
 
 func _run() -> void:
-	var t0 := Time.get_ticks_msec()
-	for mode in ["grid", "ring"]:
-		for sd in [1, 7, 42, 1234, 99999]:
-			var s := grid_settings() if mode == "grid" else ring_settings()
-			_layout_checks(s, sd, "%s seed %d" % [mode, sd])
+	var intStartTime := Time.get_ticks_msec()
+	for strMode in ["grid", "ring"]:
+		for intSeed in [1, 7, 42, 1234, 99999]:
+			var objSettings := grid_settings() if strMode == "grid" else ring_settings()
+			_layout_checks(objSettings, intSeed, "%s seed %d" % [strMode, intSeed])
 	_variant_checks()
 	_builder_checks()
 	_objective_checks()
@@ -48,264 +48,264 @@ func _run() -> void:
 	await _streaming_checks()
 	await _preview_checks()
 	await _save_checks()
-	print("\n%d passed, %d failed (%d ms)" % [passed, failed, Time.get_ticks_msec() - t0])
-	quit(0 if failed == 0 else 1)
+	print("\n%d passed, %d failed (%d ms)" % [intPassed, intFailed, Time.get_ticks_msec() - intStartTime])
+	quit(0 if intFailed == 0 else 1)
 
 
 # ----------------------------------------------------------------- layout ----
 
-func _reach(layout: MegaLayout, closed_gates: Dictionary) -> Dictionary:
-	var open: Dictionary = {}
-	for g in layout.gates:
-		open[g.id] = not closed_gates.has(g.id)
-	return layout.rooms_within([layout.start_room], 100000, open)
+func _reach(objLayout: MegaLayout, dicClosedGates: Dictionary) -> Dictionary:
+	var dicOpenGates: Dictionary = {}
+	for dicGate in objLayout.dicGateArray:
+		dicOpenGates[dicGate.id] = not dicClosedGates.has(dicGate.id)
+	return objLayout.rooms_within([objLayout.intStartRoom], 100000, dicOpenGates)
 
 
-func _layout_checks(s: MegaSettings, sd: int, label: String) -> void:
-	section(label)
-	var t0 := Time.get_ticks_usec()
-	var layout := MegaLayout.generate(s, sd)
-	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
-	check(ms < 500.0, "layout took %.1f ms" % ms)
-	check(layout.rooms.size() >= 6, "at least 6 caverns (got %d)" % layout.rooms.size())
-	check(MegaLayout.generate(s, sd).fingerprint() == layout.fingerprint(), "same seed gives the same plan")
-	check(MegaLayout.generate(s, sd + 1).fingerprint() != layout.fingerprint(), "a different seed gives a different plan")
+func _layout_checks(objSettings: MegaSettings, intSeed: int, strLabel: String) -> void:
+	section(strLabel)
+	var intStartTime := Time.get_ticks_usec()
+	var objLayout := MegaLayout.generate(objSettings, intSeed)
+	var fltMs := float(Time.get_ticks_usec() - intStartTime) / 1000.0
+	check(fltMs < 500.0, "layout took %.1f ms" % fltMs)
+	check(objLayout.objRoomArray.size() >= 6, "at least 6 caverns (got %d)" % objLayout.objRoomArray.size())
+	check(MegaLayout.generate(objSettings, intSeed).fingerprint() == objLayout.fingerprint(), "same seed gives the same plan")
+	check(MegaLayout.generate(objSettings, intSeed + 1).fingerprint() != objLayout.fingerprint(), "a different seed gives a different plan")
 	# Everything is connected and the core is reachable with every gate open.
-	var all := _reach(layout, {})
-	check(all.size() == layout.rooms.size(), "every cavern reachable (%d of %d)" % [all.size(), layout.rooms.size()])
-	check(all.has(layout.core_room), "core reachable")
-	check(layout.main_path.size() >= 2 and layout.main_path[layout.main_path.size() - 1] == layout.core_room,
+	var dicAllRooms := _reach(objLayout, {})
+	check(dicAllRooms.size() == objLayout.objRoomArray.size(), "every cavern reachable (%d of %d)" % [dicAllRooms.size(), objLayout.objRoomArray.size()])
+	check(dicAllRooms.has(objLayout.intCoreRoom), "core reachable")
+	check(objLayout.intMainPathArray.size() >= 2 and objLayout.intMainPathArray[objLayout.intMainPathArray.size() - 1] == objLayout.intCoreRoom,
 			"main path ends at the core")
 	# Dead ends exist somewhere across seeds, so just count them for the log.
-	var dead := 0
-	for r in layout.rooms:
-		if r.kind == MegaRoomData.Kind.DEAD_END:
-			dead += 1
+	var intDeadEndCount := 0
+	for objEachRoom in objLayout.objRoomArray:
+		if objEachRoom.intKind == MegaRoomData.Kind.DEAD_END:
+			intDeadEndCount += 1
 	# Gates: each one blocks the core, and its objective is reachable with it
 	# (and every later gate) still shut.
-	for g in layout.gates:
-		var closed: Dictionary = {}
-		for k in range(g.id, layout.gates.size()):
-			closed[k] = true
-		var reach := _reach(layout, closed)
-		check(reach.has(g.key_room), "gate %d objective (cavern %d) reachable before it opens" % [g.id, g.key_room])
-		check(not _reach(layout, {g.id: true}).has(layout.core_room), "gate %d really blocks the core" % g.id)
-		check(g.required >= 1, "gate %d needs at least 1" % g.id)
-		check(layout.rooms[g.key_room].objective_gate == g.id, "gate %d objective recorded on its cavern" % g.id)
-	check(layout.gates.size() >= 1, "at least one gate placed (got %d)" % layout.gates.size())
+	for dicGate in objLayout.dicGateArray:
+		var dicClosedGates: Dictionary = {}
+		for intLaterGate in range(dicGate.id, objLayout.dicGateArray.size()):
+			dicClosedGates[intLaterGate] = true
+		var dicReachRooms := _reach(objLayout, dicClosedGates)
+		check(dicReachRooms.has(dicGate.key_room), "gate %d objective (cavern %d) reachable before it opens" % [dicGate.id, dicGate.key_room])
+		check(not _reach(objLayout, {dicGate.id: true}).has(objLayout.intCoreRoom), "gate %d really blocks the core" % dicGate.id)
+		check(dicGate.required >= 1, "gate %d needs at least 1" % dicGate.id)
+		check(objLayout.objRoomArray[dicGate.key_room].intObjectiveGate == dicGate.id, "gate %d objective recorded on its cavern" % dicGate.id)
+	check(objLayout.dicGateArray.size() >= 1, "at least one gate placed (got %d)" % objLayout.dicGateArray.size())
 	# Openings sit on walls, inside the wall area, and match their tube ends.
-	var tile := s.tile()
-	for room in layout.rooms:
-		for port in room.ports:
-			var axis: int = port.wall >> 1
-			var lp: Vector3 = port.local
-			var on_wall := is_equal_approx(absf(lp[axis]), room.half[axis])
-			var inside := true
-			for ax in 3:
-				if ax != axis and absf(lp[ax]) + float(port.radius) > room.half[ax] + 0.01:
-					inside = false
-			check(on_wall and inside, "cavern %d opening for tube %d sits inside its wall" % [room.id, port.link])
-			var link: MegaLinkData = layout.links[port.link]
-			var world := room.to_world(lp)
-			var end := link.port_a if link.a == room.id else link.port_b
-			check(world.distance_to(end) < 0.5, "tube %d end matches its opening in cavern %d" % [link.id, room.id])
+	var fltTile := objSettings.tile()
+	for objRoom in objLayout.objRoomArray:
+		for dicPort in objRoom.dicPortArray:
+			var intAxis: int = dicPort.wall >> 1
+			var vc3PortLocal: Vector3 = dicPort.local
+			var bolOnWall := is_equal_approx(absf(vc3PortLocal[intAxis]), objRoom.vc3Half[intAxis])
+			var bolInside := true
+			for intOtherAxis in 3:
+				if intOtherAxis != intAxis and absf(vc3PortLocal[intOtherAxis]) + float(dicPort.radius) > objRoom.vc3Half[intOtherAxis] + 0.01:
+					bolInside = false
+			check(bolOnWall and bolInside, "cavern %d opening for tube %d sits inside its wall" % [objRoom.intId, dicPort.link])
+			var objLink: MegaLinkData = objLayout.objLinkArray[dicPort.link]
+			var vc3World := objRoom.to_world(vc3PortLocal)
+			var vc3TubeEnd := objLink.vc3PortA if objLink.intRoomA == objRoom.intId else objLink.vc3PortB
+			check(vc3World.distance_to(vc3TubeEnd) < 0.5, "tube %d end matches its opening in cavern %d" % [objLink.intId, objRoom.intId])
 		# Openings on the same wall do not overlap.
-		for i in room.ports.size():
-			for j in range(i + 1, room.ports.size()):
-				var pi: Dictionary = room.ports[i]
-				var pj: Dictionary = room.ports[j]
-				if pi.wall != pj.wall:
+		for intIndex in objRoom.dicPortArray.size():
+			for intOther in range(intIndex + 1, objRoom.dicPortArray.size()):
+				var dicFirstPort: Dictionary = objRoom.dicPortArray[intIndex]
+				var dicSecondPort: Dictionary = objRoom.dicPortArray[intOther]
+				if dicFirstPort.wall != dicSecondPort.wall:
 					continue
-				var d: Vector3 = pi.local - pj.local
-				d[pi.wall >> 1] = 0.0
-				check(d.length() >= float(pi.radius) + float(pj.radius) + tile * 0.5,
-						"cavern %d openings %d and %d do not overlap" % [room.id, pi.link, pj.link])
+				var vc3Offset: Vector3 = dicFirstPort.local - dicSecondPort.local
+				vc3Offset[dicFirstPort.wall >> 1] = 0.0
+				check(vc3Offset.length() >= float(dicFirstPort.radius) + float(dicSecondPort.radius) + fltTile * 0.5,
+						"cavern %d openings %d and %d do not overlap" % [objRoom.intId, dicFirstPort.link, dicSecondPort.link])
 	# Tubes stay out of other caverns and away from each other.
-	var worst_gap := INF
-	for link in layout.links:
-		check(link.path.size() >= 2, "tube %d has a path" % link.id)
-		check(link.path[0].distance_to(link.port_a) < 0.5 and link.path[link.path.size() - 1].distance_to(link.port_b) < 0.5,
-				"tube %d path runs port to port" % link.id)
-		var hit := -1
-		for i in range(1, link.path.size() - 1):
-			var p := link.path[i]
-			for room in layout.rooms:
-				if room.contains(p, -link.radius * 0.5):
-					hit = room.id
-		check(hit < 0, "tube %d does not pass through cavern %d" % [link.id, hit])
-		check(layout.hull.has_point(link.path[link.path.size() / 2]), "tube %d inside the hull" % link.id)
-	for i in layout.links.size():
-		var li := layout.links[i]
-		for j in range(i + 1, layout.links.size()):
-			var lj := layout.links[j]
-			if li.a == lj.a or li.a == lj.b or li.b == lj.a or li.b == lj.b:
+	var fltWorstGap := INF
+	for objLink in objLayout.objLinkArray:
+		check(objLink.vc3PathArray.size() >= 2, "tube %d has a path" % objLink.intId)
+		check(objLink.vc3PathArray[0].distance_to(objLink.vc3PortA) < 0.5 and objLink.vc3PathArray[objLink.vc3PathArray.size() - 1].distance_to(objLink.vc3PortB) < 0.5,
+				"tube %d path runs port to port" % objLink.intId)
+		var intHitRoom := -1
+		for intIndex in range(1, objLink.vc3PathArray.size() - 1):
+			var vc3Point := objLink.vc3PathArray[intIndex]
+			for objRoom in objLayout.objRoomArray:
+				if objRoom.contains(vc3Point, -objLink.fltRadius * 0.5):
+					intHitRoom = objRoom.intId
+		check(intHitRoom < 0, "tube %d does not pass through cavern %d" % [objLink.intId, intHitRoom])
+		check(objLayout.objHull.has_point(objLink.vc3PathArray[objLink.vc3PathArray.size() / 2]), "tube %d inside the hull" % objLink.intId)
+	for intIndex in objLayout.objLinkArray.size():
+		var objFirstLink := objLayout.objLinkArray[intIndex]
+		for intOther in range(intIndex + 1, objLayout.objLinkArray.size()):
+			var objSecondLink := objLayout.objLinkArray[intOther]
+			if objFirstLink.intRoomA == objSecondLink.intRoomA or objFirstLink.intRoomA == objSecondLink.intRoomB or objFirstLink.intRoomB == objSecondLink.intRoomA or objFirstLink.intRoomB == objSecondLink.intRoomB:
 				continue
-			var gap := _tube_gap(li, lj)
-			worst_gap = minf(worst_gap, gap)
-			check(gap > li.radius + lj.radius, "tubes %d and %d do not cross (gap %.0f m)" % [li.id, lj.id, gap])
-	for room in layout.rooms:
-		for other in layout.rooms:
-			if other.id <= room.id:
+			var fltGap := _tube_gap(objFirstLink, objSecondLink)
+			fltWorstGap = minf(fltWorstGap, fltGap)
+			check(fltGap > objFirstLink.fltRadius + objSecondLink.fltRadius, "tubes %d and %d do not cross (gap %.0f m)" % [objFirstLink.intId, objSecondLink.intId, fltGap])
+	for objRoom in objLayout.objRoomArray:
+		for objOtherRoom in objLayout.objRoomArray:
+			if objOtherRoom.intId <= objRoom.intId:
 				continue
-			check(not _rooms_overlap(room, other), "caverns %d and %d do not overlap" % [room.id, other.id])
-	var winding := 0
-	for l in layout.links:
-		if l.winding:
-			winding += 1
+			check(not _rooms_overlap(objRoom, objOtherRoom), "caverns %d and %d do not overlap" % [objRoom.intId, objOtherRoom.intId])
+	var intWindingCount := 0
+	for objEachLink in objLayout.objLinkArray:
+		if objEachLink.bolWinding:
+			intWindingCount += 1
 	print("   %d caverns (%d dead ends), %d tubes (%d winding), %d gates, route %d caverns, closest tubes %.0f m, %.1f ms" % [
-			layout.rooms.size(), dead, layout.links.size(), winding, layout.gates.size(), layout.main_path.size(),
-			worst_gap, ms])
+			objLayout.objRoomArray.size(), intDeadEndCount, objLayout.objLinkArray.size(), intWindingCount, objLayout.dicGateArray.size(), objLayout.intMainPathArray.size(),
+			fltWorstGap, fltMs])
 	# AI routes.
-	var astar := layout.build_astar()
-	var a := layout.start_room
-	var b := layout.core_room
-	check(astar.get_id_path(a, b).size() > 0, "AI route entrance -> core with gates open")
-	if not layout.gates.is_empty():
-		layout.set_astar_gate(astar, 0, false)
-		check(astar.get_id_path(a, b).is_empty(), "AI route blocked while gate 0 is shut")
-		layout.set_astar_gate(astar, 0, true)
-		check(astar.get_id_path(a, b).size() > 0, "AI route back when gate 0 opens")
+	var objAstar := objLayout.build_astar()
+	var intFromRoom := objLayout.intStartRoom
+	var intToRoom := objLayout.intCoreRoom
+	check(objAstar.get_id_path(intFromRoom, intToRoom).size() > 0, "AI route entrance -> core with gates open")
+	if not objLayout.dicGateArray.is_empty():
+		objLayout.set_astar_gate(objAstar, 0, false)
+		check(objAstar.get_id_path(intFromRoom, intToRoom).is_empty(), "AI route blocked while gate 0 is shut")
+		objLayout.set_astar_gate(objAstar, 0, true)
+		check(objAstar.get_id_path(intFromRoom, intToRoom).size() > 0, "AI route back when gate 0 opens")
 
 
-func _rooms_overlap(r1: MegaRoomData, r2: MegaRoomData) -> bool:
+func _rooms_overlap(objFirstRoom: MegaRoomData, objSecondRoom: MegaRoomData) -> bool:
 	# Separating-axis test for two yawed boxes.
-	var axes: Array[Vector3] = [r1.basis.x, r1.basis.y, r1.basis.z, r2.basis.x, r2.basis.z]
-	var d := r2.center - r1.center
-	for ax in axes:
-		var p1 := absf(r1.basis.x.dot(ax)) * r1.half.x + absf(r1.basis.y.dot(ax)) * r1.half.y + absf(r1.basis.z.dot(ax)) * r1.half.z
-		var p2 := absf(r2.basis.x.dot(ax)) * r2.half.x + absf(r2.basis.y.dot(ax)) * r2.half.y + absf(r2.basis.z.dot(ax)) * r2.half.z
-		if absf(d.dot(ax)) >= p1 + p2 - 1.0:
+	var vc3AxisArray: Array[Vector3] = [objFirstRoom.trnBasis.x, objFirstRoom.trnBasis.y, objFirstRoom.trnBasis.z, objSecondRoom.trnBasis.x, objSecondRoom.trnBasis.z]
+	var vc3Offset := objSecondRoom.vc3Center - objFirstRoom.vc3Center
+	for vc3Axis in vc3AxisArray:
+		var fltExtent1 := absf(objFirstRoom.trnBasis.x.dot(vc3Axis)) * objFirstRoom.vc3Half.x + absf(objFirstRoom.trnBasis.y.dot(vc3Axis)) * objFirstRoom.vc3Half.y + absf(objFirstRoom.trnBasis.z.dot(vc3Axis)) * objFirstRoom.vc3Half.z
+		var fltExtent2 := absf(objSecondRoom.trnBasis.x.dot(vc3Axis)) * objSecondRoom.vc3Half.x + absf(objSecondRoom.trnBasis.y.dot(vc3Axis)) * objSecondRoom.vc3Half.y + absf(objSecondRoom.trnBasis.z.dot(vc3Axis)) * objSecondRoom.vc3Half.z
+		if absf(vc3Offset.dot(vc3Axis)) >= fltExtent1 + fltExtent2 - 1.0:
 			return false
 	return true
 
 
-func _tube_gap(l1: MegaLinkData, l2: MegaLinkData) -> float:
-	var best := INF
-	for i in range(l1.path.size() - 1):
-		for j in range(l2.path.size() - 1):
-			best = minf(best, MegaPieces.segment_distance(l1.path[i], l1.path[i + 1], l2.path[j], l2.path[j + 1]))
-	return best
+func _tube_gap(objFirstLink: MegaLinkData, objSecondLink: MegaLinkData) -> float:
+	var fltBestDistance := INF
+	for intIndex in range(objFirstLink.vc3PathArray.size() - 1):
+		for intOther in range(objSecondLink.vc3PathArray.size() - 1):
+			fltBestDistance = minf(fltBestDistance, MegaPieces.segment_distance(objFirstLink.vc3PathArray[intIndex], objFirstLink.vc3PathArray[intIndex + 1], objSecondLink.vc3PathArray[intOther], objSecondLink.vc3PathArray[intOther + 1]))
+	return fltBestDistance
 
 
 func _variant_checks() -> void:
 	section("settings variants")
-	var s := MegaSettings.new()
-	s.master_scale = 0.1
-	var small := MegaLayout.generate(s, 5)
-	var big := MegaLayout.generate(MegaSettings.new(), 5)
-	check(small.fingerprint() != 0 and small.rooms.size() == big.rooms.size(), "master_scale keeps the same plan shape")
-	check(absf(small.hull.size.x * 10.0 - big.hull.size.x) < big.hull.size.x * 0.02,
+	var objSettings := MegaSettings.new()
+	objSettings.fltMasterScale = 0.1
+	var objSmall := MegaLayout.generate(objSettings, 5)
+	var objFullSize := MegaLayout.generate(MegaSettings.new(), 5)
+	check(objSmall.fingerprint() != 0 and objSmall.objRoomArray.size() == objFullSize.objRoomArray.size(), "master_scale keeps the same plan shape")
+	check(absf(objSmall.objHull.size.x * 10.0 - objFullSize.objHull.size.x) < objFullSize.objHull.size.x * 0.02,
 			"master_scale 0.1 makes the structure a tenth the size")
-	var s2 := MegaSettings.new()
-	s2.cavern_size = Vector3(3000, 1200, 2500)
-	var flat := MegaLayout.generate(s2, 5)
-	var tallest := 0.0
-	for r in flat.rooms:
-		if r.id != flat.core_room:
-			tallest = maxf(tallest, r.half.y * 2.0)
-	check(tallest <= 1200.0 + 0.1, "cavern_size Y caps cavern height (%.0f)" % tallest)
-	var s3 := MegaSettings.new()
-	s3.gate_count = 0
-	check(MegaLayout.generate(s3, 3).gates.is_empty(), "gate_count 0 gives no gates")
-	var s4 := MegaSettings.new()
-	s4.gate_types = MegaSettings.GATE_KILL_COUNT
-	for g in MegaLayout.generate(s4, 3).gates:
-		check(g.type == MegaSettings.GATE_KILL_COUNT, "gate_types filter respected")
-	var s5 := MegaSettings.new()
-	s5.grid_size = Vector3i(8, 4, 8)
-	var t0 := Time.get_ticks_usec()
-	var huge := MegaLayout.generate(s5, 11)
-	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
-	check(_reach(huge, {}).size() == huge.rooms.size(), "8x4x8 grid fully connected")
-	print("   8x4x8 grid: %d caverns, %d tubes in %.1f ms" % [huge.rooms.size(), huge.links.size(), ms])
-	var s6 := ring_settings()
-	s6.rings = 5
-	var ring5 := MegaLayout.generate(s6, 11)
-	check(_reach(ring5, {}).size() == ring5.rooms.size(), "5-ring maze fully connected")
+	var objFlatSettings := MegaSettings.new()
+	objFlatSettings.vc3CavernSize = Vector3(3000, 1200, 2500)
+	var objFlat := MegaLayout.generate(objFlatSettings, 5)
+	var fltTallest := 0.0
+	for objRoom in objFlat.objRoomArray:
+		if objRoom.intId != objFlat.intCoreRoom:
+			fltTallest = maxf(fltTallest, objRoom.vc3Half.y * 2.0)
+	check(fltTallest <= 1200.0 + 0.1, "cavern_size Y caps cavern height (%.0f)" % fltTallest)
+	var objNoGateSettings := MegaSettings.new()
+	objNoGateSettings.intGateCount = 0
+	check(MegaLayout.generate(objNoGateSettings, 3).dicGateArray.is_empty(), "gate_count 0 gives no gates")
+	var objKillOnlySettings := MegaSettings.new()
+	objKillOnlySettings.intGateTypes = MegaSettings.GATE_KILL_COUNT
+	for dicGate in MegaLayout.generate(objKillOnlySettings, 3).dicGateArray:
+		check(dicGate.type == MegaSettings.GATE_KILL_COUNT, "gate_types filter respected")
+	var objHugeSettings := MegaSettings.new()
+	objHugeSettings.vc3GridSize = Vector3i(8, 4, 8)
+	var intStartTime := Time.get_ticks_usec()
+	var objHuge := MegaLayout.generate(objHugeSettings, 11)
+	var fltMs := float(Time.get_ticks_usec() - intStartTime) / 1000.0
+	check(_reach(objHuge, {}).size() == objHuge.objRoomArray.size(), "8x4x8 grid fully connected")
+	print("   8x4x8 grid: %d caverns, %d tubes in %.1f ms" % [objHuge.objRoomArray.size(), objHuge.objLinkArray.size(), fltMs])
+	var objRingSettings := ring_settings()
+	objRingSettings.intRingCount = 5
+	var objFiveRing := MegaLayout.generate(objRingSettings, 11)
+	check(_reach(objFiveRing, {}).size() == objFiveRing.objRoomArray.size(), "5-ring maze fully connected")
 
 
 # --------------------------------------------------------------- builders ----
 
 func _builder_checks() -> void:
 	section("builders")
-	for mode in ["grid", "ring"]:
-		var s := grid_settings() if mode == "grid" else ring_settings()
-		var layout := MegaLayout.generate(s, 42)
-		var worst_ms := 0.0
-		var most := 0
-		var blocked := 0
-		for room in layout.rooms:
-			var p := MegaRoomBuilder.build(room, layout, true)
-			worst_ms = maxf(worst_ms, p.build_ms)
-			most = maxi(most, p.count())
-			check(p.count() > 100, "cavern %d has geometry (%d parts)" % [room.id, p.count()])
-			check(p.collider_xf.size() > 6, "cavern %d has colliders" % room.id)
-			check(not p.lights.is_empty() or not s.room_lights, "cavern %d has lights" % room.id)
+	for strMode in ["grid", "ring"]:
+		var objSettings := grid_settings() if strMode == "grid" else ring_settings()
+		var objLayout := MegaLayout.generate(objSettings, 42)
+		var fltWorstMs := 0.0
+		var intMostParts := 0
+		var intBlocked := 0
+		for objRoom in objLayout.objRoomArray:
+			var objPieces := MegaRoomBuilder.build(objRoom, objLayout, true)
+			fltWorstMs = maxf(fltWorstMs, objPieces.fltBuildMs)
+			intMostParts = maxi(intMostParts, objPieces.count())
+			check(objPieces.count() > 100, "cavern %d has geometry (%d parts)" % [objRoom.intId, objPieces.count()])
+			check(objPieces.trnColliderArray.size() > 6, "cavern %d has colliders" % objRoom.intId)
+			check(not objPieces.dicLightArray.is_empty() or not objSettings.bolRoomLights, "cavern %d has lights" % objRoom.intId)
 			# A dreadnaught-wide lane from every opening to the centre stays clear
 			# of everything except the walls themselves.
-			for lane in MegaRoomBuilder.port_lanes(room, s):
-				var hit := _lane_hit(p, lane[0], lane[1], float(lane[2]) * 0.9)
-				if hit != "":
-					blocked += 1
-					print("   cavern %d lane %s -> %s hits %s" % [room.id, lane[0], lane[1], hit])
+			for objLane in MegaRoomBuilder.port_lanes(objRoom, objSettings):
+				var strHit := _lane_hit(objPieces, objLane[0], objLane[1], float(objLane[2]) * 0.9)
+				if strHit != "":
+					intBlocked += 1
+					print("   cavern %d lane %s -> %s hits %s" % [objRoom.intId, objLane[0], objLane[1], strHit])
 			# Spawn placements are inside the cavern.
-			for sp in p.spawns:
-				var pos: Vector3 = sp.xf.origin
-				check(absf(pos.x) <= room.half.x and absf(pos.y) <= room.half.y and absf(pos.z) <= room.half.z,
-						"cavern %d %s placement inside the cavern" % [room.id, sp.type])
-			if room.objective_gate >= 0:
-				var want: String = {MegaSettings.GATE_KEY_ITEMS: "key", MegaSettings.GATE_KILL_COUNT: "kill_zone",
-						MegaSettings.GATE_DESTROY_SUPPORT: "support"}[room.objective_type]
-				var found := 0
-				for sp in p.spawns:
-					if sp.type == want:
-						found += 1
-				var need := room.objective_count if want == "key" else 1
-				check(found == need, "cavern %d places %d %s (got %d)" % [room.id, need, want, found])
-			check(MegaRoomBuilder.build(room, layout, true).count() == p.count(), "cavern %d builds the same twice" % room.id)
-		check(blocked == 0, "%s: flight lanes from every opening are clear (%d blocked)" % [mode, blocked])
-		print("   %s: slowest cavern %.1f ms, most parts %d" % [mode, worst_ms, most])
-		var worst_link := 0.0
-		for link in layout.links:
-			var lp := MegaLinkBuilder.build(link, layout)
-			worst_link = maxf(worst_link, lp.build_ms)
-			check(lp.count() > 0, "tube %d has geometry" % link.id)
-			var caps := 0
-			var gates := 0
-			for sp in lp.spawns:
-				if sp.type == "cap":
-					caps += 1
-				elif sp.type == "gate":
-					gates += 1
-			check(caps == (1 if link.a < 0 else 2), "tube %d has its end caps" % link.id)
-			check(gates == (1 if link.gate_id >= 0 else 0), "tube %d gate placement" % link.id)
+			for dicSpawn in objPieces.dicSpawnArray:
+				var vc3Position: Vector3 = dicSpawn.xf.origin
+				check(absf(vc3Position.x) <= objRoom.vc3Half.x and absf(vc3Position.y) <= objRoom.vc3Half.y and absf(vc3Position.z) <= objRoom.vc3Half.z,
+						"cavern %d %s placement inside the cavern" % [objRoom.intId, dicSpawn.type])
+			if objRoom.intObjectiveGate >= 0:
+				var strWantedType: String = {MegaSettings.GATE_KEY_ITEMS: "key", MegaSettings.GATE_KILL_COUNT: "kill_zone",
+						MegaSettings.GATE_DESTROY_SUPPORT: "support"}[objRoom.intObjectiveType]
+				var intFound := 0
+				for dicSpawn in objPieces.dicSpawnArray:
+					if dicSpawn.type == strWantedType:
+						intFound += 1
+				var intNeeded := objRoom.intObjectiveCount if strWantedType == "key" else 1
+				check(intFound == intNeeded, "cavern %d places %d %s (got %d)" % [objRoom.intId, intNeeded, strWantedType, intFound])
+			check(MegaRoomBuilder.build(objRoom, objLayout, true).count() == objPieces.count(), "cavern %d builds the same twice" % objRoom.intId)
+		check(intBlocked == 0, "%s: flight lanes from every opening are clear (%d blocked)" % [strMode, intBlocked])
+		print("   %s: slowest cavern %.1f ms, most parts %d" % [strMode, fltWorstMs, intMostParts])
+		var fltWorstLink := 0.0
+		for objLink in objLayout.objLinkArray:
+			var objLinkPieces := MegaLinkBuilder.build(objLink, objLayout)
+			fltWorstLink = maxf(fltWorstLink, objLinkPieces.fltBuildMs)
+			check(objLinkPieces.count() > 0, "tube %d has geometry" % objLink.intId)
+			var intCapCount := 0
+			var intGateCount := 0
+			for dicSpawn in objLinkPieces.dicSpawnArray:
+				if dicSpawn.type == "cap":
+					intCapCount += 1
+				elif dicSpawn.type == "gate":
+					intGateCount += 1
+			check(intCapCount == (1 if objLink.intRoomA < 0 else 2), "tube %d has its end caps" % objLink.intId)
+			check(intGateCount == (1 if objLink.intGateId >= 0 else 0), "tube %d gate placement" % objLink.intId)
 			# Tube colliders never sit on the centre line.
-			var on_line := false
-			for i in lp.collider_xf.size():
-				var xf: Transform3D = lp.collider_xf[i]
-				var local := xf.affine_inverse() * (link.path[link.path.size() / 2] - lp.origin.origin)
-				var h := lp.collider_size[i] * 0.5
-				if absf(local.x) < h.x and absf(local.y) < h.y and absf(local.z) < h.z:
-					on_line = true
-			check(not on_line, "tube %d centre line is open" % link.id)
-		var ext := MegaExteriorBuilder.build(layout)
-		check(ext.count() > 100, "exterior has geometry")
-		print("   %s: slowest tube %.1f ms, exterior %d parts in %.1f ms" % [mode, worst_link, ext.count(), ext.build_ms])
+			var bolOnLine := false
+			for intIndex in objLinkPieces.trnColliderArray.size():
+				var trnTransform: Transform3D = objLinkPieces.trnColliderArray[intIndex]
+				var vc3Local := trnTransform.affine_inverse() * (objLink.vc3PathArray[objLink.vc3PathArray.size() / 2] - objLinkPieces.trnOrigin.origin)
+				var vc3HalfSize := objLinkPieces.vc3ColliderSizeArray[intIndex] * 0.5
+				if absf(vc3Local.x) < vc3HalfSize.x and absf(vc3Local.y) < vc3HalfSize.y and absf(vc3Local.z) < vc3HalfSize.z:
+					bolOnLine = true
+			check(not bolOnLine, "tube %d centre line is open" % objLink.intId)
+		var objExterior := MegaExteriorBuilder.build(objLayout)
+		check(objExterior.count() > 100, "exterior has geometry")
+		print("   %s: slowest tube %.1f ms, exterior %d parts in %.1f ms" % [strMode, fltWorstLink, objExterior.count(), objExterior.fltBuildMs])
 
 
 ## Name of the first non-wall collider a capsule from a to b passes through.
-func _lane_hit(p: MegaPieces, a: Vector3, b: Vector3, radius: float) -> String:
-	var steps := 40
-	for i in p.collider_xf.size():
-		if p.collider_cat[i] == MegaPieces.Cat.WALL:
+func _lane_hit(objPieces: MegaPieces, vc3From: Vector3, vc3To: Vector3, fltRadius: float) -> String:
+	var intStepCount := 40
+	for intIndex in objPieces.trnColliderArray.size():
+		if objPieces.intColliderCategoryArray[intIndex] == MegaPieces.Cat.WALL:
 			continue
-		var xf: Transform3D = p.collider_xf[i]
-		var inv := xf.affine_inverse()
-		var h := p.collider_size[i] * 0.5 + Vector3.ONE * radius
-		for k in steps + 1:
-			var q := inv * a.lerp(b, float(k) / float(steps))
-			if absf(q.x) < h.x and absf(q.y) < h.y and absf(q.z) < h.z:
-				return "%s collider %d" % [MegaPieces.CAT_NAMES[maxi(p.collider_cat[i], 0)], i]
+		var trnTransform: Transform3D = objPieces.trnColliderArray[intIndex]
+		var trnInverse := trnTransform.affine_inverse()
+		var vc3HalfSize := objPieces.vc3ColliderSizeArray[intIndex] * 0.5 + Vector3.ONE * fltRadius
+		for intStep in intStepCount + 1:
+			var vc3Sample := trnInverse * vc3From.lerp(vc3To, float(intStep) / float(intStepCount))
+			if absf(vc3Sample.x) < vc3HalfSize.x and absf(vc3Sample.y) < vc3HalfSize.y and absf(vc3Sample.z) < vc3HalfSize.z:
+				return "%s collider %d" % [MegaPieces.CAT_NAMES[maxi(objPieces.intColliderCategoryArray[intIndex], 0)], intIndex]
 	return ""
 
 
@@ -313,178 +313,178 @@ func _lane_hit(p: MegaPieces, a: Vector3, b: Vector3, radius: float) -> String:
 
 func _objective_checks() -> void:
 	section("objectives")
-	var s := MegaSettings.new()
-	s.gate_count = 3
-	var layout: MegaLayout = null
-	for sd in range(1, 60):
-		var l := MegaLayout.generate(s, sd)
-		var types := {}
-		for g in l.gates:
-			types[g.type] = true
-		if types.size() == 3:
-			layout = l
+	var objSettings := MegaSettings.new()
+	objSettings.intGateCount = 3
+	var objLayout: MegaLayout = null
+	for intSeed in range(1, 60):
+		var objCandidate := MegaLayout.generate(objSettings, intSeed)
+		var dicTypes := {}
+		for dicGate in objCandidate.dicGateArray:
+			dicTypes[dicGate.type] = true
+		if dicTypes.size() == 3:
+			objLayout = objCandidate
 			break
-	check(layout != null, "found a seed with all three gate types")
-	if layout == null:
+	check(objLayout != null, "found a seed with all three gate types")
+	if objLayout == null:
 		return
-	var obj := MegaObjectives.new()
-	root.add_child(obj)
-	obj.setup(layout)
-	var opened: Array = []
-	obj.gate_opened.connect(func(g: int) -> void: opened.append(g))
-	for g in layout.gates:
-		check(not obj.is_open(g.id), "gate %d starts shut" % g.id)
-		match g.type:
+	var objObjectives := MegaObjectives.new()
+	root.add_child(objObjectives)
+	objObjectives.setup(objLayout)
+	var intOpenedArray: Array = []
+	objObjectives.gate_opened.connect(func(intGateId: int) -> void: intOpenedArray.append(intGateId))
+	for dicGate in objLayout.dicGateArray:
+		check(not objObjectives.is_open(dicGate.id), "gate %d starts shut" % dicGate.id)
+		match dicGate.type:
 			MegaSettings.GATE_KEY_ITEMS:
-				for i in g.required - 1:
-					obj.collect_key(g.id, i)
-				obj.collect_key(g.id, 0)
-				check(not obj.is_open(g.id), "key gate %d stays shut one key short (and repeat pickups do not count)" % g.id)
-				obj.collect_key(g.id, g.required - 1)
+				for intIndex in dicGate.required - 1:
+					objObjectives.collect_key(dicGate.id, intIndex)
+				objObjectives.collect_key(dicGate.id, 0)
+				check(not objObjectives.is_open(dicGate.id), "key gate %d stays shut one key short (and repeat pickups do not count)" % dicGate.id)
+				objObjectives.collect_key(dicGate.id, dicGate.required - 1)
 			MegaSettings.GATE_KILL_COUNT:
-				var room := layout.rooms[g.key_room]
-				check(not obj.report_kill(layout.rooms[layout.start_room].center) or g.key_room == layout.start_room,
+				var objRoom := objLayout.objRoomArray[dicGate.key_room]
+				check(not objObjectives.report_kill(objLayout.objRoomArray[objLayout.intStartRoom].vc3Center) or dicGate.key_room == objLayout.intStartRoom,
 						"kills elsewhere do not count")
-				for i in g.required - 1:
-					obj.report_kill(room.center)
-				check(not obj.is_open(g.id), "kill gate %d stays shut one kill short" % g.id)
-				check(obj.report_kill(room.center), "last kill counts")
+				for intIndex in dicGate.required - 1:
+					objObjectives.report_kill(objRoom.vc3Center)
+				check(not objObjectives.is_open(dicGate.id), "kill gate %d stays shut one kill short" % dicGate.id)
+				check(objObjectives.report_kill(objRoom.vc3Center), "last kill counts")
 			MegaSettings.GATE_DESTROY_SUPPORT:
-				var sup := MegaDestructibleSupport.new()
-				root.add_child(sup)
-				sup.setup(g.id, Vector3(100, 1000, 100), 500.0, obj, StandardMaterial3D.new(), 1, 0)
-				sup.take_damage(499.0)
-				check(not obj.is_open(g.id), "support gate %d shut while the support stands" % g.id)
-				sup.apply_damage(5.0)
-				sup.queue_free()
-		check(obj.is_open(g.id), "gate %d opens when its objective is done" % g.id)
-	check(opened.size() == layout.gates.size(), "gate_opened fired once per gate (%d)" % opened.size())
-	var saved := obj.get_state()
-	var obj2 := MegaObjectives.new()
-	root.add_child(obj2)
-	obj2.setup(layout)
-	obj2.set_state(saved)
-	check(obj2.is_open(layout.gates[0].id), "objective state survives save / load")
-	obj.queue_free()
-	obj2.queue_free()
+				var objSupport := MegaDestructibleSupport.new()
+				root.add_child(objSupport)
+				objSupport.setup(dicGate.id, Vector3(100, 1000, 100), 500.0, objObjectives, StandardMaterial3D.new(), 1, 0)
+				objSupport.take_damage(499.0)
+				check(not objObjectives.is_open(dicGate.id), "support gate %d shut while the support stands" % dicGate.id)
+				objSupport.apply_damage(5.0)
+				objSupport.queue_free()
+		check(objObjectives.is_open(dicGate.id), "gate %d opens when its objective is done" % dicGate.id)
+	check(intOpenedArray.size() == objLayout.dicGateArray.size(), "gate_opened fired once per gate (%d)" % intOpenedArray.size())
+	var dicSavedState := objObjectives.get_state()
+	var objLoadedObjectives := MegaObjectives.new()
+	root.add_child(objLoadedObjectives)
+	objLoadedObjectives.setup(objLayout)
+	objLoadedObjectives.set_state(dicSavedState)
+	check(objLoadedObjectives.is_open(objLayout.dicGateArray[0].id), "objective state survives save / load")
+	objObjectives.queue_free()
+	objLoadedObjectives.queue_free()
 
 
 # -------------------------------------------------------------- streaming ----
 
-func _frames_until(cond: Callable, max_frames: int) -> int:
-	for i in max_frames:
-		if cond.call():
-			return i
+func _frames_until(objCondition: Callable, intMaxFrames: int) -> int:
+	for intIndex in intMaxFrames:
+		if objCondition.call():
+			return intIndex
 		await process_frame
 	return -1
 
 
 func _streaming_checks() -> void:
-	for mode in ["grid", "ring"]:
-		section("streaming " + mode)
-		var focus := Node3D.new()
-		focus.name = "Focus"
-		root.add_child(focus)
-		var ms := MegaStructure.new()
-		ms.settings = grid_settings() if mode == "grid" else ring_settings()
-		ms.structure_seed = 42
-		ms.print_map = mode == "grid"
-		ms.log_chunks = false
-		ms.frame_budget_ms = 12.0
-		root.add_child(ms)
-		ms.focus_path = ms.get_path_to(focus)
-		focus.global_transform = ms.get_start_transform()
-		var finished := [false]
-		ms.initial_load_finished.connect(func() -> void: finished[0] = true)
-		var t0 := Time.get_ticks_msec()
-		var frames := await _frames_until(func() -> bool: return finished[0], 3000)
-		check(frames >= 0, "initial load finishes")
-		print("   initial load: %d frames, %d ms" % [frames, Time.get_ticks_msec() - t0])
-		var layout := ms.layout
-		check(ms.current_room == layout.start_room, "focus is in the start cavern (%d)" % ms.current_room)
-		check(ms.is_room_loaded(layout.start_room), "start cavern loaded")
-		check(ms.exterior != null, "exterior loaded")
-		for lid in layout.rooms[layout.start_room].links:
-			var l: MegaLinkData = layout.links[lid]
-			check(ms.is_link_loaded(lid), "tube %d from the start loaded" % lid)
-			if l.a >= 0 and l.gate_id < 0:
-				check(ms.is_room_loaded(l.other(layout.start_room)), "neighbour cavern %d loaded" % l.other(layout.start_room))
+	for strMode in ["grid", "ring"]:
+		section("streaming " + strMode)
+		var nodFocus := Node3D.new()
+		nodFocus.name = "Focus"
+		root.add_child(nodFocus)
+		var objStructure := MegaStructure.new()
+		objStructure.objSettings = grid_settings() if strMode == "grid" else ring_settings()
+		objStructure.intStructureSeed = 42
+		objStructure.bolPrintMap = strMode == "grid"
+		objStructure.bolLogChunks = false
+		objStructure.fltFrameBudgetMs = 12.0
+		root.add_child(objStructure)
+		objStructure.strFocusPath = objStructure.get_path_to(nodFocus)
+		nodFocus.global_transform = objStructure.get_start_transform()
+		var bolFinishedArray := [false]
+		objStructure.initial_load_finished.connect(func() -> void: bolFinishedArray[0] = true)
+		var intStartTime := Time.get_ticks_msec()
+		var intFrameCount := await _frames_until(func() -> bool: return bolFinishedArray[0], 3000)
+		check(intFrameCount >= 0, "initial load finishes")
+		print("   initial load: %d frames, %d ms" % [intFrameCount, Time.get_ticks_msec() - intStartTime])
+		var objLayout := objStructure.objLayout
+		check(objStructure.intCurrentRoom == objLayout.intStartRoom, "focus is in the start cavern (%d)" % objStructure.intCurrentRoom)
+		check(objStructure.is_room_loaded(objLayout.intStartRoom), "start cavern loaded")
+		check(objStructure.objExterior != null, "exterior loaded")
+		for intLinkId in objLayout.objRoomArray[objLayout.intStartRoom].intLinkArray:
+			var objLink: MegaLinkData = objLayout.objLinkArray[intLinkId]
+			check(objStructure.is_link_loaded(intLinkId), "tube %d from the start loaded" % intLinkId)
+			if objLink.intRoomA >= 0 and objLink.intGateId < 0:
+				check(objStructure.is_room_loaded(objLink.other(objLayout.intStartRoom)), "neighbour cavern %d loaded" % objLink.other(objLayout.intStartRoom))
 		# Every loaded cavern is within reach.
-		var reach := layout.rooms_within([layout.start_room], ms.unload_hops, ms.objectives.open_gates())
-		for r in ms.loaded_rooms():
-			check(reach.has(r), "loaded cavern %d is near the player" % r)
+		var dicReachRooms := objLayout.rooms_within([objLayout.intStartRoom], objStructure.intUnloadHops, objStructure.objObjectives.open_gates())
+		for intRoom in objStructure.loaded_rooms():
+			check(dicReachRooms.has(intRoom), "loaded cavern %d is near the player" % intRoom)
 		# The physics bodies really block: ray from the start cavern into a wall.
 		await physics_frame
 		await physics_frame
-		var space := ms.get_world_3d().direct_space_state
-		var start := layout.rooms[layout.start_room]
-		var q := PhysicsRayQueryParameters3D.create(ms.to_global(start.center), ms.to_global(start.center + Vector3.UP * start.half.y * 3.0))
-		var hit := space.intersect_ray(q)
-		check(not hit.is_empty(), "ceiling of the start cavern has collision")
+		var objPhysicsSpace := objStructure.get_world_3d().direct_space_state
+		var objStartRoom := objLayout.objRoomArray[objLayout.intStartRoom]
+		var objRayQuery := PhysicsRayQueryParameters3D.create(objStructure.to_global(objStartRoom.vc3Center), objStructure.to_global(objStartRoom.vc3Center + Vector3.UP * objStartRoom.vc3Half.y * 3.0))
+		var dicHit := objPhysicsSpace.intersect_ray(objRayQuery)
+		check(not dicHit.is_empty(), "ceiling of the start cavern has collision")
 		# Walk the main route: unload behind, load ahead (open gates on the way).
-		for g in layout.gates:
-			ms.objectives.open_gate(g.id)
-		var far := layout.main_path[mini(layout.main_path.size() - 1, 3)]
-		focus.global_position = ms.to_global(layout.rooms[far].center)
-		var ok := await _frames_until(func() -> bool: return ms.current_room == far and not ms.busy() and ms.is_room_loaded(far), 3000)
-		check(ok >= 0, "cavern %d loads when the focus flies there" % far)
-		var dist := layout.rooms_within([far], 100, ms.objectives.open_gates())
-		var too_far := 0
-		for r in ms.loaded_rooms():
-			if dist.get(r, 999) > ms.unload_hops:
-				too_far += 1
-		check(too_far == 0, "caverns more than %d tubes away are freed (%d left over)" % [ms.unload_hops, too_far])
+		for dicGate in objLayout.dicGateArray:
+			objStructure.objObjectives.open_gate(dicGate.id)
+		var intFarRoom := objLayout.intMainPathArray[mini(objLayout.intMainPathArray.size() - 1, 3)]
+		nodFocus.global_position = objStructure.to_global(objLayout.objRoomArray[intFarRoom].vc3Center)
+		var intFlightFrames := await _frames_until(func() -> bool: return objStructure.intCurrentRoom == intFarRoom and not objStructure.busy() and objStructure.is_room_loaded(intFarRoom), 3000)
+		check(intFlightFrames >= 0, "cavern %d loads when the focus flies there" % intFarRoom)
+		var dicRoomDistance := objLayout.rooms_within([intFarRoom], 100, objStructure.objObjectives.open_gates())
+		var intTooFar := 0
+		for intRoom in objStructure.loaded_rooms():
+			if dicRoomDistance.get(intRoom, 999) > objStructure.intUnloadHops:
+				intTooFar += 1
+		check(intTooFar == 0, "caverns more than %d tubes away are freed (%d left over)" % [objStructure.intUnloadHops, intTooFar])
 		# Tubes from a loaded cavern to an unloaded one keep their caps showing.
-		var caps_wrong := 0
-		for key in ms.loaded_keys():
-			if not (key as String).begins_with("l"):
+		var intCapsWrong := 0
+		for strKey in objStructure.loaded_keys():
+			if not (strKey as String).begins_with("l"):
 				continue
-			var lid := int((key as String).substr(1))
-			var l: MegaLinkData = layout.links[lid]
-			var chunk: MegaChunk = ms.get_node_or_null("Tube_%d" % lid)
-			if chunk == null:
+			var intLinkId := int((strKey as String).substr(1))
+			var objLink: MegaLinkData = objLayout.objLinkArray[intLinkId]
+			var objChunk: MegaChunk = objStructure.get_node_or_null("Tube_%d" % intLinkId)
+			if objChunk == null:
 				continue
-			for end in [0, 1]:
-				var room_id := l.a if end == 0 else l.b
-				if room_id < 0 or not chunk.caps.has(end):
+			for intEnd in [0, 1]:
+				var intRoomId := objLink.intRoomA if intEnd == 0 else objLink.intRoomB
+				if intRoomId < 0 or not objChunk.dicCaps.has(intEnd):
 					continue
-				if (chunk.caps[end] as Node3D).visible == ms.is_room_loaded(room_id):
-					caps_wrong += 1
-		check(caps_wrong == 0, "tube end caps show only where the cavern is not loaded (%d wrong)" % caps_wrong)
+				if (objChunk.dicCaps[intEnd] as Node3D).visible == objStructure.is_room_loaded(intRoomId):
+					intCapsWrong += 1
+		check(intCapsWrong == 0, "tube end caps show only where the cavern is not loaded (%d wrong)" % intCapsWrong)
 		# Gates shut route checking.
-		var route := ms.get_route(ms.to_global(layout.rooms[layout.start_room].center), ms.to_global(layout.rooms[layout.core_room].center))
-		check(route.size() > 2, "get_route returns a path (%d points)" % route.size())
-		check(ms.progress_text().contains("seed 42"), "progress_text works")
-		ms.queue_free()
-		focus.queue_free()
+		var vc3RouteArray := objStructure.get_route(objStructure.to_global(objLayout.objRoomArray[objLayout.intStartRoom].vc3Center), objStructure.to_global(objLayout.objRoomArray[objLayout.intCoreRoom].vc3Center))
+		check(vc3RouteArray.size() > 2, "get_route returns a path (%d points)" % vc3RouteArray.size())
+		check(objStructure.progress_text().contains("seed 42"), "progress_text works")
+		objStructure.queue_free()
+		nodFocus.queue_free()
 		await process_frame
 		await process_frame
 	# Gate nodes open in place.
 	section("gate nodes")
-	var focus2 := Node3D.new()
-	root.add_child(focus2)
-	var ms2 := MegaStructure.new()
-	ms2.settings = MegaSettings.new()
-	ms2.structure_seed = 42
-	ms2.print_map = false
-	ms2.log_chunks = false
-	ms2.frame_budget_ms = 12.0
-	root.add_child(ms2)
-	ms2.focus_path = ms2.get_path_to(focus2)
-	var g0: Dictionary = ms2.layout.gates[0]
-	var glink: MegaLinkData = ms2.layout.links[g0.links[0]]
-	focus2.global_position = ms2.to_global(glink.path[glink.path.size() / 2])
-	var got := await _frames_until(func() -> bool: return ms2.is_link_loaded(glink.id) and not ms2.busy(), 3000)
-	check(got >= 0, "gated tube loads")
-	var gate: MegaGate = null
-	for n in ms2.find_children("Gate*", "MegaGate", true, false):
-		if (n as MegaGate).gate_id == g0.id:
-			gate = n
-	check(gate != null and not gate.is_open, "placeholder gate is shut")
-	ms2.objectives.open_gate(g0.id)
-	check(gate != null and gate.is_open, "placeholder gate opens when its objective is done")
-	ms2.queue_free()
-	focus2.queue_free()
+	var nodGateFocus := Node3D.new()
+	root.add_child(nodGateFocus)
+	var objGateStructure := MegaStructure.new()
+	objGateStructure.objSettings = MegaSettings.new()
+	objGateStructure.intStructureSeed = 42
+	objGateStructure.bolPrintMap = false
+	objGateStructure.bolLogChunks = false
+	objGateStructure.fltFrameBudgetMs = 12.0
+	root.add_child(objGateStructure)
+	objGateStructure.strFocusPath = objGateStructure.get_path_to(nodGateFocus)
+	var dicFirstGate: Dictionary = objGateStructure.objLayout.dicGateArray[0]
+	var objGateLink: MegaLinkData = objGateStructure.objLayout.objLinkArray[dicFirstGate.links[0]]
+	nodGateFocus.global_position = objGateStructure.to_global(objGateLink.vc3PathArray[objGateLink.vc3PathArray.size() / 2])
+	var intLoadFrames := await _frames_until(func() -> bool: return objGateStructure.is_link_loaded(objGateLink.intId) and not objGateStructure.busy(), 3000)
+	check(intLoadFrames >= 0, "gated tube loads")
+	var objGate: MegaGate = null
+	for nodNode in objGateStructure.find_children("Gate*", "MegaGate", true, false):
+		if (nodNode as MegaGate).intGateId == dicFirstGate.id:
+			objGate = nodNode
+	check(objGate != null and not objGate.bolIsOpen, "placeholder gate is shut")
+	objGateStructure.objObjectives.open_gate(dicFirstGate.id)
+	check(objGate != null and objGate.bolIsOpen, "placeholder gate opens when its objective is done")
+	objGateStructure.queue_free()
+	nodGateFocus.queue_free()
 	await process_frame
 
 
@@ -492,214 +492,214 @@ func _streaming_checks() -> void:
 
 func _jitter_checks() -> void:
 	section("anti z-fighting")
-	var s0 := MegaSettings.new()
-	s0.jitter_position = 0.0
-	s0.jitter_scale = 0.0
-	var s1 := MegaSettings.new()
-	var l0 := MegaLayout.generate(s0, 42)
-	var l1 := MegaLayout.generate(s1, 42)
-	check(l0.fingerprint() == l1.fingerprint(), "jitter does not change the plan")
-	var room0 := MegaRoomBuilder.build(l0.rooms[0], l0, true)
-	var room1 := MegaRoomBuilder.build(l1.rooms[0], l1, true)
-	check(room0.count() == room1.count(), "same parts with and without jitter")
-	var moved := 0
-	var worst := 0.0
-	var bound := s1.jitter_position * sqrt(3.0) + 0.001
-	for cat in MegaPieces.CAT_COUNT:
-		for i in room0.xforms[cat].size():
-			var a: Transform3D = room0.xforms[cat][i]
-			var b: Transform3D = room1.xforms[cat][i]
-			var d := a.origin.distance_to(b.origin)
-			worst = maxf(worst, d)
-			if d > 0.0001:
-				moved += 1
-			var grow := b.basis.x.length() / maxf(a.basis.x.length(), 0.0001)
-			check(grow >= 0.99999 and grow <= 1.0 + s1.jitter_scale + 0.00001, "growth within jitter_scale")
-			if cat == MegaPieces.Cat.CABLE:
-				check(d < 0.0001, "cables are not jittered")
-	check(moved > room0.count() / 2, "most parts are nudged (%d of %d)" % [moved, room0.count()])
-	check(worst <= bound, "nudges stay within jitter_position (worst %.3f m)" % worst)
-	check(MegaRoomBuilder.build(l1.rooms[0], l1, true).xforms[0][5] == room1.xforms[0][5], "jitter is seeded")
+	var objPlainSettings := MegaSettings.new()
+	objPlainSettings.fltJitterPosition = 0.0
+	objPlainSettings.fltJitterScale = 0.0
+	var objJitterSettings := MegaSettings.new()
+	var objPlainLayout := MegaLayout.generate(objPlainSettings, 42)
+	var objJitterLayout := MegaLayout.generate(objJitterSettings, 42)
+	check(objPlainLayout.fingerprint() == objJitterLayout.fingerprint(), "jitter does not change the plan")
+	var objPlainRoom := MegaRoomBuilder.build(objPlainLayout.objRoomArray[0], objPlainLayout, true)
+	var objJitterRoom := MegaRoomBuilder.build(objJitterLayout.objRoomArray[0], objJitterLayout, true)
+	check(objPlainRoom.count() == objJitterRoom.count(), "same parts with and without jitter")
+	var intMovedCount := 0
+	var fltWorstNudge := 0.0
+	var fltMaxNudge := objJitterSettings.fltJitterPosition * sqrt(3.0) + 0.001
+	for intCategory in MegaPieces.CAT_COUNT:
+		for intIndex in objPlainRoom.trnTransformArray[intCategory].size():
+			var trnBefore: Transform3D = objPlainRoom.trnTransformArray[intCategory][intIndex]
+			var trnAfter: Transform3D = objJitterRoom.trnTransformArray[intCategory][intIndex]
+			var fltDistance := trnBefore.origin.distance_to(trnAfter.origin)
+			fltWorstNudge = maxf(fltWorstNudge, fltDistance)
+			if fltDistance > 0.0001:
+				intMovedCount += 1
+			var fltGrow := trnAfter.basis.x.length() / maxf(trnBefore.basis.x.length(), 0.0001)
+			check(fltGrow >= 0.99999 and fltGrow <= 1.0 + objJitterSettings.fltJitterScale + 0.00001, "growth within jitter_scale")
+			if intCategory == MegaPieces.Cat.CABLE:
+				check(fltDistance < 0.0001, "cables are not jittered")
+	check(intMovedCount > objPlainRoom.count() / 2, "most parts are nudged (%d of %d)" % [intMovedCount, objPlainRoom.count()])
+	check(fltWorstNudge <= fltMaxNudge, "nudges stay within jitter_position (worst %.3f m)" % fltWorstNudge)
+	check(MegaRoomBuilder.build(objJitterLayout.objRoomArray[0], objJitterLayout, true).trnTransformArray[0][5] == objJitterRoom.trnTransformArray[0][5], "jitter is seeded")
 	# Straight tube panels no longer overlap their neighbours.
-	var straight: MegaLinkData = null
-	for l in l0.links:
-		if l.straight and l.path.size() > 3:
-			straight = l
+	var objStraight: MegaLinkData = null
+	for objLink in objPlainLayout.objLinkArray:
+		if objLink.bolStraight and objLink.vc3PathArray.size() > 3:
+			objStraight = objLink
 			break
-	if straight != null:
-		var tp := MegaLinkBuilder.build(straight, l0)
-		var seg := straight.path[0].distance_to(straight.path[1])
-		var panel: Transform3D = tp.xforms[MegaPieces.Cat.TUBE][0]
-		check(absf(panel.basis.y.length() - seg) < 0.01, "straight tube panels are exactly one segment long")
-	print("   worst nudge %.2f m, %d of %d parts moved" % [worst, moved, room0.count()])
+	if objStraight != null:
+		var objTubePieces := MegaLinkBuilder.build(objStraight, objPlainLayout)
+		var fltSegmentLength := objStraight.vc3PathArray[0].distance_to(objStraight.vc3PathArray[1])
+		var trnPanel: Transform3D = objTubePieces.trnTransformArray[MegaPieces.Cat.TUBE][0]
+		check(absf(trnPanel.basis.y.length() - fltSegmentLength) < 0.01, "straight tube panels are exactly one segment long")
+	print("   worst nudge %.2f m, %d of %d parts moved" % [fltWorstNudge, intMovedCount, objPlainRoom.count()])
 
 
 # ---------------------------------------------------------- editor preview ----
 
 func _preview_checks() -> void:
-	for scope in [MegaStructure.PreviewScope.START_AREA, MegaStructure.PreviewScope.EVERYTHING]:
-		section("editor preview " + MegaStructure.PreviewScope.keys()[scope])
-		var ms := MegaStructure.new()
-		ms.settings = MegaSettings.new()
-		ms.structure_seed = 42
-		ms.generate_on_ready = false
-		ms.print_map = false
-		ms.preview_scope = scope
-		root.add_child(ms)
-		ms.editor_generate()
-		var frames := await _frames_until(func() -> bool: return not ms._editor_mode, 3000)
-		check(frames >= 0, "preview finishes")
-		var layout := ms.layout
-		if scope == MegaStructure.PreviewScope.EVERYTHING:
-			check(ms.loaded_rooms().size() == layout.rooms.size(), "every cavern built (%d of %d)" % [ms.loaded_rooms().size(), layout.rooms.size()])
-			var links := 0
-			for k in ms.loaded_keys():
-				if (k as String).begins_with("l"):
-					links += 1
-			check(links == layout.links.size(), "every tube built")
-			var caps_showing := 0
-			for c in ms.find_children("Cap*", "MeshInstance3D", true, false):
-				if (c as Node3D).visible:
-					caps_showing += 1
-			check(caps_showing == 0, "no end caps show when everything is built (%d)" % caps_showing)
+	for intScope in [MegaStructure.PreviewScope.START_AREA, MegaStructure.PreviewScope.EVERYTHING]:
+		section("editor preview " + MegaStructure.PreviewScope.keys()[intScope])
+		var objStructure := MegaStructure.new()
+		objStructure.objSettings = MegaSettings.new()
+		objStructure.intStructureSeed = 42
+		objStructure.bolGenerateOnReady = false
+		objStructure.bolPrintMap = false
+		objStructure.intPreviewScope = intScope
+		root.add_child(objStructure)
+		objStructure.editor_generate()
+		var intFrameCount := await _frames_until(func() -> bool: return not objStructure._bolEditorMode, 3000)
+		check(intFrameCount >= 0, "preview finishes")
+		var objLayout := objStructure.objLayout
+		if intScope == MegaStructure.PreviewScope.EVERYTHING:
+			check(objStructure.loaded_rooms().size() == objLayout.objRoomArray.size(), "every cavern built (%d of %d)" % [objStructure.loaded_rooms().size(), objLayout.objRoomArray.size()])
+			var intLinkCount := 0
+			for strKey in objStructure.loaded_keys():
+				if (strKey as String).begins_with("l"):
+					intLinkCount += 1
+			check(intLinkCount == objLayout.objLinkArray.size(), "every tube built")
+			var intCapsShowing := 0
+			for nodCap in objStructure.find_children("Cap*", "MeshInstance3D", true, false):
+				if (nodCap as Node3D).visible:
+					intCapsShowing += 1
+			check(intCapsShowing == 0, "no end caps show when everything is built (%d)" % intCapsShowing)
 		else:
-			check(ms.is_room_loaded(layout.start_room), "start cavern built")
-			check(ms.loaded_rooms().size() < layout.rooms.size(), "only the start area built")
-		check(ms.exterior == null, "no exterior unless asked")
-		var owned := 0
-		for n in ms.find_children("*", "", true, false):
-			if n.owner != null:
-				owned += 1
-		check(owned == 0, "preview nodes have no owner, so they are never saved (%d owned)" % owned)
-		ms._process(0.016)
-		check(ms.current_room == -1, "preview does not stream around a camera")
-		ms.editor_clear()
+			check(objStructure.is_room_loaded(objLayout.intStartRoom), "start cavern built")
+			check(objStructure.loaded_rooms().size() < objLayout.objRoomArray.size(), "only the start area built")
+		check(objStructure.objExterior == null, "no exterior unless asked")
+		var intOwnedCount := 0
+		for nodNode in objStructure.find_children("*", "", true, false):
+			if nodNode.owner != null:
+				intOwnedCount += 1
+		check(intOwnedCount == 0, "preview nodes have no owner, so they are never saved (%d owned)" % intOwnedCount)
+		objStructure._process(0.016)
+		check(objStructure.intCurrentRoom == -1, "preview does not stream around a camera")
+		objStructure.editor_clear()
 		await process_frame
-		check(ms.loaded_keys().is_empty() and ms.get_child_count() == 0, "clear removes the preview")
-		ms.queue_free()
+		check(objStructure.loaded_keys().is_empty() and objStructure.get_child_count() == 0, "clear removes the preview")
+		objStructure.queue_free()
 		await process_frame
 
 
 # ------------------------------------------- saves, custom scenes, kills ----
 
 ## Packs a one-node scene, optionally with a script, to stand in for a user's part.
-func _scene_of(node: Node, source: String = "") -> PackedScene:
-	if source != "":
-		var script := GDScript.new()
-		script.source_code = source
-		script.reload()
-		node.set_script(script)
-	var scene := PackedScene.new()
-	scene.pack(node)
-	node.free()
-	return scene
+func _scene_of(nodNode: Node, strSource: String = "") -> PackedScene:
+	if strSource != "":
+		var resScript := GDScript.new()
+		resScript.source_code = strSource
+		resScript.reload()
+		nodNode.set_script(resScript)
+	var resScene := PackedScene.new()
+	resScene.pack(nodNode)
+	nodNode.free()
+	return resScene
 
 
-func _find_named(ms: MegaStructure, pattern: String) -> Array:
-	return ms.find_children(pattern, "", true, false).filter(func(n: Node) -> bool: return not n.is_queued_for_deletion())
+func _find_named(objStructure: MegaStructure, strPattern: String) -> Array:
+	return objStructure.find_children(strPattern, "", true, false).filter(func(nodFound: Node) -> bool: return not nodFound.is_queued_for_deletion())
 
 
-func _gate_of_type(layout: MegaLayout, type: int) -> Dictionary:
-	for g in layout.gates:
-		if g.type == type:
-			return g
+func _gate_of_type(objLayout: MegaLayout, intType: int) -> Dictionary:
+	for dicGate in objLayout.dicGateArray:
+		if dicGate.type == intType:
+			return dicGate
 	return {}
 
 
 func _save_checks() -> void:
-	var s := MegaSettings.new()
-	s.gate_count = 3
-	var sd := -1
-	for i in range(1, 60):
-		var types := {}
-		for g in MegaLayout.generate(s, i).gates:
-			types[g.type] = true
-		if types.size() == 3:
-			sd = i
+	var objSettings := MegaSettings.new()
+	objSettings.intGateCount = 3
+	var intSeed := -1
+	for intIndex in range(1, 60):
+		var dicTypes := {}
+		for dicGate in MegaLayout.generate(objSettings, intIndex).dicGateArray:
+			dicTypes[dicGate.type] = true
+		if dicTypes.size() == 3:
+			intSeed = intIndex
 			break
-	check(sd > 0, "found a seed with all three gate types")
-	for custom in [false, true]:
-		section("saves and kills, " + ("custom scenes" if custom else "placeholders"))
-		var ms := MegaStructure.new()
-		ms.settings = s
-		ms.structure_seed = sd
-		ms.generate_on_ready = false
-		ms.print_map = false
-		ms.log_chunks = false
-		if custom:
-			ms.parts = MegaPartSet.new()
-			ms.parts.support_scene = _scene_of(StaticBody3D.new(), "extends StaticBody3D\nsignal destroyed\n")
-			ms.parts.gate_scenes.append(_scene_of(Node3D.new()))  # no set_open: removed when it opens
-			ms.parts.key_pickup_scene = _scene_of(Area3D.new())
-		root.add_child(ms)
+	check(intSeed > 0, "found a seed with all three gate types")
+	for bolCustom in [false, true]:
+		section("saves and kills, " + ("custom scenes" if bolCustom else "placeholders"))
+		var objStructure := MegaStructure.new()
+		objStructure.objSettings = objSettings
+		objStructure.intStructureSeed = intSeed
+		objStructure.bolGenerateOnReady = false
+		objStructure.bolPrintMap = false
+		objStructure.bolLogChunks = false
+		if bolCustom:
+			objStructure.objParts = MegaPartSet.new()
+			objStructure.objParts.resSupportScene = _scene_of(StaticBody3D.new(), "extends StaticBody3D\nsignal destroyed\n")
+			objStructure.objParts.resGateSceneArray.append(_scene_of(Node3D.new()))  # no set_open: removed when it opens
+			objStructure.objParts.resKeyPickupScene = _scene_of(Area3D.new())
+		root.add_child(objStructure)
 		# Away from the origin and turned, so world and local positions differ.
-		ms.global_transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3(50000, 3000, -20000))
-		ms.editor_generate()
-		await _frames_until(func() -> bool: return not ms._editor_mode, 3000)
-		var g_key := _gate_of_type(ms.layout, MegaSettings.GATE_KEY_ITEMS)
-		var g_kill := _gate_of_type(ms.layout, MegaSettings.GATE_KILL_COUNT)
-		var g_sup := _gate_of_type(ms.layout, MegaSettings.GATE_DESTROY_SUPPORT)
-		var keys := "Key_%d_*" % g_key.id
-		var support := "Support_%d" % g_sup.id
-		var fresh := ms.get_state()
-		check(_find_named(ms, keys).size() == g_key.required, "all key items present at the start")
-		check(_find_named(ms, support).size() == 1, "support present at the start")
+		objStructure.global_transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3(50000, 3000, -20000))
+		objStructure.editor_generate()
+		await _frames_until(func() -> bool: return not objStructure._bolEditorMode, 3000)
+		var dicKeyGate := _gate_of_type(objStructure.objLayout, MegaSettings.GATE_KEY_ITEMS)
+		var dicKillGate := _gate_of_type(objStructure.objLayout, MegaSettings.GATE_KILL_COUNT)
+		var dicSupportGate := _gate_of_type(objStructure.objLayout, MegaSettings.GATE_DESTROY_SUPPORT)
+		var strKeyPattern := "Key_%d_*" % dicKeyGate.id
+		var strSupportName := "Support_%d" % dicSupportGate.id
+		var dicFreshState := objStructure.get_state()
+		check(_find_named(objStructure, strKeyPattern).size() == dicKeyGate.required, "all key items present at the start")
+		check(_find_named(objStructure, strSupportName).size() == 1, "support present at the start")
 
 		# Kills take world positions on both the structure and the objectives.
-		var kill_at := ms.to_global(ms.layout.rooms[g_kill.key_room].center)
-		check(ms.report_kill(kill_at), "structure.report_kill counts a world position")
-		check(ms.objectives.report_kill(kill_at), "objectives.report_kill counts a world position")
-		check(ms.objectives.progress_of(g_kill.id) == 2, "both kills counted once")
+		var vc3KillPosition := objStructure.to_global(objStructure.objLayout.objRoomArray[dicKillGate.key_room].vc3Center)
+		check(objStructure.report_kill(vc3KillPosition), "structure.report_kill counts a world position")
+		check(objStructure.objObjectives.report_kill(vc3KillPosition), "objectives.report_kill counts a world position")
+		check(objStructure.objObjectives.progress_of(dicKillGate.id) == 2, "both kills counted once")
 
 		# Destroy the support, then unload and reload its cavern.
-		var node: Node = _find_named(ms, support)[0]
-		if custom:
-			node.emit_signal("destroyed")
+		var nodNode: Node = _find_named(objStructure, strSupportName)[0]
+		if bolCustom:
+			nodNode.emit_signal("destroyed")
 		else:
-			node.call("take_damage", 1.0e9)
-		check(ms.objectives.is_open(g_sup.id), "support gate opened")
-		ms.objectives.collect_key(g_key.id, 0)
-		var room_key := "r%d" % g_sup.key_room
-		ms._free_chunk(room_key)
+			nodNode.call("take_damage", 1.0e9)
+		check(objStructure.objObjectives.is_open(dicSupportGate.id), "support gate opened")
+		objStructure.objObjectives.collect_key(dicKeyGate.id, 0)
+		var strRoomKey := "r%d" % dicSupportGate.key_room
+		objStructure._free_chunk(strRoomKey)
 		await process_frame
-		ms._request(room_key, 0)
-		await _frames_until(func() -> bool: return ms.is_room_loaded(g_sup.key_room), 3000)
-		if custom:
-			check(_find_named(ms, support).is_empty(), "destroyed custom support stays gone after a reload")
+		objStructure._request(strRoomKey, 0)
+		await _frames_until(func() -> bool: return objStructure.is_room_loaded(dicSupportGate.key_room), 3000)
+		if bolCustom:
+			check(_find_named(objStructure, strSupportName).is_empty(), "destroyed custom support stays gone after a reload")
 		else:
-			var again := _find_named(ms, support)
-			check(again.size() == 1 and again[0].hp == 0.0, "destroyed placeholder support reloads as stumps")
-		var later := ms.get_state()
+			var objReloadedArray := _find_named(objStructure, strSupportName)
+			check(objReloadedArray.size() == 1 and objReloadedArray[0].fltHp == 0.0, "destroyed placeholder support reloads as stumps")
+		var dicLaterState := objStructure.get_state()
 
 		# Load the fresh save: everything goes back, in the caverns already on screen.
-		ms.set_state(fresh)
+		objStructure.set_state(dicFreshState)
 		await process_frame
-		check(not ms.objectives.is_open(g_sup.id), "loading an earlier save shuts the gate in the tracker")
-		var gates := _find_named(ms, "Gate%d" % g_sup.id)
-		check(gates.size() >= 1, "gate nodes are back (%d)" % gates.size())
-		if not custom:
-			for gate in gates:
-				check(not gate.is_open, "gate door is shut again")
-		check(_find_named(ms, keys).size() == g_key.required, "all key items are back")
-		var sup := _find_named(ms, support)
-		check(sup.size() == 1 and (custom or sup[0].hp > 0.0), "support stands again")
-		check(ms.get_route(ms.to_global(ms.layout.rooms[ms.layout.start_room].center),
-				ms.to_global(ms.layout.rooms[ms.layout.core_room].center)).is_empty(), "AI routes are shut again")
+		check(not objStructure.objObjectives.is_open(dicSupportGate.id), "loading an earlier save shuts the gate in the tracker")
+		var objGateArray := _find_named(objStructure, "Gate%d" % dicSupportGate.id)
+		check(objGateArray.size() >= 1, "gate nodes are back (%d)" % objGateArray.size())
+		if not bolCustom:
+			for objGate in objGateArray:
+				check(not objGate.bolIsOpen, "gate door is shut again")
+		check(_find_named(objStructure, strKeyPattern).size() == dicKeyGate.required, "all key items are back")
+		var objSupportArray := _find_named(objStructure, strSupportName)
+		check(objSupportArray.size() == 1 and (bolCustom or objSupportArray[0].fltHp > 0.0), "support stands again")
+		check(objStructure.get_route(objStructure.to_global(objStructure.objLayout.objRoomArray[objStructure.objLayout.intStartRoom].vc3Center),
+				objStructure.to_global(objStructure.objLayout.objRoomArray[objStructure.objLayout.intCoreRoom].vc3Center)).is_empty(), "AI routes are shut again")
 
 		# Load the later save, after a trip through JSON as a save file would do.
-		ms.set_state(JSON.parse_string(JSON.stringify(later)))
+		objStructure.set_state(JSON.parse_string(JSON.stringify(dicLaterState)))
 		await process_frame
-		check(ms.objectives.is_open(g_sup.id), "loading a later save opens the gate")
-		check(not ms.objectives.is_open(g_kill.id), "gates not opened in the save stay shut")
-		check(ms.objectives.progress_of(g_kill.id) == 2, "kill progress restored")
-		check(ms.objectives.is_key_collected(g_key.id, 0), "collected key restored")
-		check(_find_named(ms, "Key_%d_0" % g_key.id).is_empty(), "a key collected in the save is gone from the cavern")
-		if custom:
-			check(_find_named(ms, support).is_empty(), "a support destroyed in the save is gone from the cavern")
-			check(_find_named(ms, "Gate%d" % g_sup.id).is_empty(), "an opened custom gate is gone")
+		check(objStructure.objObjectives.is_open(dicSupportGate.id), "loading a later save opens the gate")
+		check(not objStructure.objObjectives.is_open(dicKillGate.id), "gates not opened in the save stay shut")
+		check(objStructure.objObjectives.progress_of(dicKillGate.id) == 2, "kill progress restored")
+		check(objStructure.objObjectives.is_key_collected(dicKeyGate.id, 0), "collected key restored")
+		check(_find_named(objStructure, "Key_%d_0" % dicKeyGate.id).is_empty(), "a key collected in the save is gone from the cavern")
+		if bolCustom:
+			check(_find_named(objStructure, strSupportName).is_empty(), "a support destroyed in the save is gone from the cavern")
+			check(_find_named(objStructure, "Gate%d" % dicSupportGate.id).is_empty(), "an opened custom gate is gone")
 		else:
-			check(_find_named(ms, support)[0].hp == 0.0, "a support destroyed in the save is broken")
-			for gate in _find_named(ms, "Gate%d" % g_sup.id):
-				check(gate.is_open, "gate door is open")
-		ms.queue_free()
+			check(_find_named(objStructure, strSupportName)[0].fltHp == 0.0, "a support destroyed in the save is broken")
+			for objGate in _find_named(objStructure, "Gate%d" % dicSupportGate.id):
+				check(objGate.bolIsOpen, "gate door is open")
+		objStructure.queue_free()
 		await process_frame

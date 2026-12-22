@@ -13,177 +13,177 @@ const CAT_COUNT := 9
 const CAT_NAMES: Array[String] = ["wall", "block", "strut", "spike", "platform", "tube", "light", "glow", "cable"]
 
 ## Chunk origin in world space. All transforms below are relative to it.
-var origin: Transform3D = Transform3D.IDENTITY
-var xforms: Array = []
-var colors: Array = []
-var picks: Array = []
+var trnOrigin: Transform3D = Transform3D.IDENTITY
+var trnTransformArray: Array = []
+var colInstanceArray: Array = []
+var intPickArray: Array = []
 ## Box colliders: orthonormal transform + full size.
-var collider_xf: Array[Transform3D] = []
-var collider_size: PackedVector3Array = PackedVector3Array()
+var trnColliderArray: Array[Transform3D] = []
+var vc3ColliderSizeArray: PackedVector3Array = PackedVector3Array()
 ## Which category each collider belongs to (used when a category brings its own shapes).
-var collider_cat: PackedInt32Array = PackedInt32Array()
+var intColliderCategoryArray: PackedInt32Array = PackedInt32Array()
 ## { pos, color, range, energy }
-var lights: Array = []
+var dicLightArray: Array = []
 ## Things that become real nodes: { type: String, xf: Transform3D, ... }
-var spawns: Array = []
+var dicSpawnArray: Array = []
 ## Local bounds of everything, for culling.
-var aabb: AABB = AABB()
-var build_ms: float = 0.0
+var objBounds: AABB = AABB()
+var fltBuildMs: float = 0.0
 
 
 func _init() -> void:
-	for i in CAT_COUNT:
-		xforms.append([])
-		colors.append(PackedColorArray())
-		picks.append(PackedInt32Array())
+	for intIndex in CAT_COUNT:
+		trnTransformArray.append([])
+		colInstanceArray.append(PackedColorArray())
+		intPickArray.append(PackedInt32Array())
 
 
 func count() -> int:
-	var n := 0
-	for list in xforms:
-		n += list.size()
-	return n
+	var intCount := 0
+	for trnSlotArray in trnTransformArray:
+		intCount += trnSlotArray.size()
+	return intCount
 
 
-func add(cat: int, xf: Transform3D, color: Color, pick: int = 0) -> void:
-	xforms[cat].append(xf)
-	colors[cat].append(color)
-	picks[cat].append(pick)
+func add(intCategory: int, trnTransform: Transform3D, colPart: Color, intPick: int = 0) -> void:
+	trnTransformArray[intCategory].append(trnTransform)
+	colInstanceArray[intCategory].append(colPart)
+	intPickArray[intCategory].append(intPick)
 
 
-## Adds a box slot. `basis` must be orthonormal; `size` is the full size.
-func add_box(cat: int, center: Vector3, basis: Basis, size: Vector3, color: Color,
-		collide: bool = false, pick: int = 0) -> void:
-	var b := Basis(basis.x * size.x, basis.y * size.y, basis.z * size.z)
-	xforms[cat].append(Transform3D(b, center))
-	colors[cat].append(color)
-	picks[cat].append(pick)
-	if collide:
-		add_collider(center, basis, size, cat)
+## Adds a box slot. `trnBasis` must be orthonormal; `vc3Size` is the full size.
+func add_box(intCategory: int, vc3Center: Vector3, trnBasis: Basis, vc3Size: Vector3, colPart: Color,
+		bolCollide: bool = false, intPick: int = 0) -> void:
+	var trnSlot := Basis(trnBasis.x * vc3Size.x, trnBasis.y * vc3Size.y, trnBasis.z * vc3Size.z)
+	trnTransformArray[intCategory].append(Transform3D(trnSlot, vc3Center))
+	colInstanceArray[intCategory].append(colPart)
+	intPickArray[intCategory].append(intPick)
+	if bolCollide:
+		add_collider(vc3Center, trnBasis, vc3Size, intCategory)
 
 
-func add_collider(center: Vector3, basis: Basis, size: Vector3, cat: int = -1) -> void:
-	collider_xf.append(Transform3D(basis, center))
-	collider_size.append(size)
-	collider_cat.append(cat)
+func add_collider(vc3Center: Vector3, trnBasis: Basis, vc3Size: Vector3, intCategory: int = -1) -> void:
+	trnColliderArray.append(Transform3D(trnBasis, vc3Center))
+	vc3ColliderSizeArray.append(vc3Size)
+	intColliderCategoryArray.append(intCategory)
 
 
 ## A long member from a to b with a square section. Slot Y runs along it.
-func add_member(cat: int, a: Vector3, b: Vector3, thick: float, color: Color,
-		collide: bool = false, pick: int = 0, width: float = -1.0) -> void:
-	var d := b - a
-	var length := d.length()
-	if length < 0.01:
+func add_member(intCategory: int, vc3From: Vector3, vc3To: Vector3, fltThickness: float, colPart: Color,
+		bolCollide: bool = false, intPick: int = 0, fltWidth: float = -1.0) -> void:
+	var vc3Offset := vc3To - vc3From
+	var fltLength := vc3Offset.length()
+	if fltLength < 0.01:
 		return
-	var basis := basis_along(d / length)
-	var w := thick if width < 0.0 else width
-	add_box(cat, (a + b) * 0.5, basis, Vector3(w, length, thick), color, collide, pick)
+	var trnBasis := basis_along(vc3Offset / fltLength)
+	var fltSlotWidth := fltThickness if fltWidth < 0.0 else fltWidth
+	add_box(intCategory, (vc3From + vc3To) * 0.5, trnBasis, Vector3(fltSlotWidth, fltLength, fltThickness), colPart, bolCollide, intPick)
 
 
-## Orthonormal basis whose Y axis is `dir`, keeping X as level as possible.
-static func basis_along(dir: Vector3) -> Basis:
-	var x := Vector3.UP.cross(dir)
-	if x.length_squared() < 0.0001:
-		x = Vector3.RIGHT
-	x = x.normalized()
-	var z := x.cross(dir).normalized()
-	return Basis(x, dir, z)
+## Orthonormal basis whose Y axis is `vc3Direction`, keeping X as level as possible.
+static func basis_along(vc3Direction: Vector3) -> Basis:
+	var vc3AxisX := Vector3.UP.cross(vc3Direction)
+	if vc3AxisX.length_squared() < 0.0001:
+		vc3AxisX = Vector3.RIGHT
+	vc3AxisX = vc3AxisX.normalized()
+	var vc3AxisZ := vc3AxisX.cross(vc3Direction).normalized()
+	return Basis(vc3AxisX, vc3Direction, vc3AxisZ)
 
 
 ## A sagging cable from a to b made of short straight pieces.
-func add_cable(a: Vector3, b: Vector3, sag: float, thick: float, color: Color, pieces: int = 8) -> void:
-	var prev := a
-	for i in range(1, pieces + 1):
-		var t := float(i) / float(pieces)
-		var p := a.lerp(b, t) + Vector3.DOWN * sag * 4.0 * t * (1.0 - t)
-		add_member(Cat.CABLE, prev, p, thick, color)
-		prev = p
+func add_cable(vc3From: Vector3, vc3To: Vector3, fltSag: float, fltThickness: float, colPart: Color, intPieceCount: int = 8) -> void:
+	var vc3Previous := vc3From
+	for intIndex in range(1, intPieceCount + 1):
+		var fltBlend := float(intIndex) / float(intPieceCount)
+		var vc3Point := vc3From.lerp(vc3To, fltBlend) + Vector3.DOWN * fltSag * 4.0 * fltBlend * (1.0 - fltBlend)
+		add_member(Cat.CABLE, vc3Previous, vc3Point, fltThickness, colPart)
+		vc3Previous = vc3Point
 
 
 ## A box truss from a to b. One envelope collider.
-func add_truss(a: Vector3, b: Vector3, height: float, width: float, thick: float, color: Color,
-		collide: bool = true) -> void:
-	var d := b - a
-	var length := d.length()
-	if length < 1.0:
+func add_truss(vc3From: Vector3, vc3To: Vector3, fltHeight: float, fltWidth: float, fltThickness: float, colPart: Color,
+		bolCollide: bool = true) -> void:
+	var vc3Span := vc3To - vc3From
+	var fltLength := vc3Span.length()
+	if fltLength < 1.0:
 		return
-	var dir := d / length
-	var side := dir.cross(Vector3.UP)
-	if side.length_squared() < 0.0001:
-		side = Vector3.RIGHT
-	side = side.normalized()
-	var up := side.cross(dir).normalized()
-	var hh := height * 0.5
-	var hw := width * 0.5
-	for sy in [-1.0, 1.0]:
-		for sx in [-1.0, 1.0]:
-			var off: Vector3 = up * (hh * sy) + side * (hw * sx)
-			add_member(Cat.STRUT, a + off, b + off, thick, color)
-	var bays := maxi(2, int(round(length / maxf(height, 1.0))))
-	var thin := thick * 0.6
-	for i in bays:
-		var p0 := a + dir * (length * float(i) / float(bays))
-		var p1 := a + dir * (length * float(i + 1) / float(bays))
-		var flip := 1.0 if (i % 2) == 0 else -1.0
-		for sx in [-1.0, 1.0]:
-			var s_off: Vector3 = side * (hw * sx)
-			add_member(Cat.STRUT, p0 + s_off - up * hh * flip, p1 + s_off + up * hh * flip, thin, color)
-			add_member(Cat.STRUT, p0 + s_off - up * hh, p0 + s_off + up * hh, thin, color)
-		for sy in [-1.0, 1.0]:
-			var u_off: Vector3 = up * (hh * sy)
-			add_member(Cat.STRUT, p0 + u_off - side * hw, p0 + u_off + side * hw, thin, color)
-	if collide:
-		add_collider((a + b) * 0.5, Basis(side, dir, side.cross(dir).normalized()),
-				Vector3(width + thick, length, height + thick), Cat.STRUT)
+	var vc3Direction := vc3Span / fltLength
+	var vc3Side := vc3Direction.cross(Vector3.UP)
+	if vc3Side.length_squared() < 0.0001:
+		vc3Side = Vector3.RIGHT
+	vc3Side = vc3Side.normalized()
+	var vc3Up := vc3Side.cross(vc3Direction).normalized()
+	var fltHalfHeight := fltHeight * 0.5
+	var fltHalfWidth := fltWidth * 0.5
+	for fltSideY in [-1.0, 1.0]:
+		for fltSideX in [-1.0, 1.0]:
+			var vc3Offset: Vector3 = vc3Up * (fltHalfHeight * fltSideY) + vc3Side * (fltHalfWidth * fltSideX)
+			add_member(Cat.STRUT, vc3From + vc3Offset, vc3To + vc3Offset, fltThickness, colPart)
+	var intBayCount := maxi(2, int(round(fltLength / maxf(fltHeight, 1.0))))
+	var fltThinThickness := fltThickness * 0.6
+	for intIndex in intBayCount:
+		var vc3Point0 := vc3From + vc3Direction * (fltLength * float(intIndex) / float(intBayCount))
+		var vc3Point1 := vc3From + vc3Direction * (fltLength * float(intIndex + 1) / float(intBayCount))
+		var fltFlip := 1.0 if (intIndex % 2) == 0 else -1.0
+		for fltSideX in [-1.0, 1.0]:
+			var vc3SideOffset: Vector3 = vc3Side * (fltHalfWidth * fltSideX)
+			add_member(Cat.STRUT, vc3Point0 + vc3SideOffset - vc3Up * fltHalfHeight * fltFlip, vc3Point1 + vc3SideOffset + vc3Up * fltHalfHeight * fltFlip, fltThinThickness, colPart)
+			add_member(Cat.STRUT, vc3Point0 + vc3SideOffset - vc3Up * fltHalfHeight, vc3Point0 + vc3SideOffset + vc3Up * fltHalfHeight, fltThinThickness, colPart)
+		for fltSideY in [-1.0, 1.0]:
+			var vc3UpOffset: Vector3 = vc3Up * (fltHalfHeight * fltSideY)
+			add_member(Cat.STRUT, vc3Point0 + vc3UpOffset - vc3Side * fltHalfWidth, vc3Point0 + vc3UpOffset + vc3Side * fltHalfWidth, fltThinThickness, colPart)
+	if bolCollide:
+		add_collider((vc3From + vc3To) * 0.5, Basis(vc3Side, vc3Direction, vc3Side.cross(vc3Direction).normalized()),
+				Vector3(fltWidth + fltThickness, fltLength, fltHeight + fltThickness), Cat.STRUT)
 
 
 ## Nudges and slightly grows every instance (not cables, whose pieces must
 ## stay joined) so coplanar faces of neighbours never fight. Seeded.
-func apply_jitter(amount: float, grow: float, jitter_seed: int) -> void:
-	if amount <= 0.0 and grow <= 0.0:
+func apply_jitter(fltAmount: float, fltGrow: float, intJitterSeed: int) -> void:
+	if fltAmount <= 0.0 and fltGrow <= 0.0:
 		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = jitter_seed
-	for cat in CAT_COUNT:
-		if cat == Cat.CABLE:
+	var objRng := RandomNumberGenerator.new()
+	objRng.seed = intJitterSeed
+	for intCategory in CAT_COUNT:
+		if intCategory == Cat.CABLE:
 			continue
-		var list: Array = xforms[cat]
-		for i in list.size():
-			var xf: Transform3D = list[i]
-			var s := 1.0 + rng.randf() * grow
-			var bx := xf.basis.x
-			var by := xf.basis.y
-			var bz := xf.basis.z
-			var off := Vector3.ZERO
-			if amount > 0.0:
-				off = (bx.normalized() * rng.randf_range(-1.0, 1.0) + by.normalized() * rng.randf_range(-1.0, 1.0)
-						+ bz.normalized() * rng.randf_range(-1.0, 1.0)) * amount
-			list[i] = Transform3D(Basis(bx * s, by * s, bz * s), xf.origin + off)
+		var trnSlotArray: Array = trnTransformArray[intCategory]
+		for intIndex in trnSlotArray.size():
+			var trnTransform: Transform3D = trnSlotArray[intIndex]
+			var fltGrowScale := 1.0 + objRng.randf() * fltGrow
+			var vc3AxisX := trnTransform.basis.x
+			var vc3AxisY := trnTransform.basis.y
+			var vc3AxisZ := trnTransform.basis.z
+			var vc3Offset := Vector3.ZERO
+			if fltAmount > 0.0:
+				vc3Offset = (vc3AxisX.normalized() * objRng.randf_range(-1.0, 1.0) + vc3AxisY.normalized() * objRng.randf_range(-1.0, 1.0)
+						+ vc3AxisZ.normalized() * objRng.randf_range(-1.0, 1.0)) * fltAmount
+			trnSlotArray[intIndex] = Transform3D(Basis(vc3AxisX * fltGrowScale, vc3AxisY * fltGrowScale, vc3AxisZ * fltGrowScale), trnTransform.origin + vc3Offset)
 
 
 func compute_aabb() -> void:
-	var first := true
-	for list in xforms:
-		for xf in list:
-			var t: Transform3D = xf
-			var ext := (t.basis.x.abs() + t.basis.y.abs() + t.basis.z.abs()) * 0.5
-			var box := AABB(t.origin - ext, ext * 2.0)
-			if first:
-				aabb = box
-				first = false
+	var bolFirst := true
+	for trnSlotArray in trnTransformArray:
+		for trnEntry in trnSlotArray:
+			var trnSlot: Transform3D = trnEntry
+			var vc3Extent := (trnSlot.basis.x.abs() + trnSlot.basis.y.abs() + trnSlot.basis.z.abs()) * 0.5
+			var objBox := AABB(trnSlot.origin - vc3Extent, vc3Extent * 2.0)
+			if bolFirst:
+				objBounds = objBox
+				bolFirst = false
 			else:
-				aabb = aabb.merge(box)
-	for sp in spawns:
-		var p: Vector3 = sp.xf.origin
-		var box2 := AABB(p - Vector3.ONE, Vector3.ONE * 2.0)
-		if first:
-			aabb = box2
-			first = false
+				objBounds = objBounds.merge(objBox)
+	for dicSpawn in dicSpawnArray:
+		var vc3Point: Vector3 = dicSpawn.xf.origin
+		var objSpawnBox := AABB(vc3Point - Vector3.ONE, Vector3.ONE * 2.0)
+		if bolFirst:
+			objBounds = objSpawnBox
+			bolFirst = false
 		else:
-			aabb = aabb.merge(box2)
+			objBounds = objBounds.merge(objSpawnBox)
 
 
 ## Shortest distance between segment p1-q1 and segment p2-q2.
-static func segment_distance(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3) -> float:
-	var pts := Geometry3D.get_closest_points_between_segments(p1, q1, p2, q2)
-	return pts[0].distance_to(pts[1])
+static func segment_distance(vc3From1: Vector3, vc3To1: Vector3, vc3From2: Vector3, vc3To2: Vector3) -> float:
+	var vc3PointArray := Geometry3D.get_closest_points_between_segments(vc3From1, vc3To1, vc3From2, vc3To2)
+	return vc3PointArray[0].distance_to(vc3PointArray[1])

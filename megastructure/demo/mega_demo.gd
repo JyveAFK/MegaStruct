@@ -16,196 +16,196 @@ extends Node3D
 
 ## Scene layout (all regular nodes, edit them in the scene):
 ##   WorldEnvironment, Sun   lighting and fog
-##   MegaStructure           the generator (select it and tick Generate Preview to see it in the editor)
+##   MegaStructure           the generator (select it and press Generate Preview to see it in the editor)
 ##   FlyCamera               the free-fly camera
 
-@onready var structure: MegaStructure = $MegaStructure
-@onready var ship: MegaFlyCamera = $FlyCamera
-var hud: Label
-var help: Label
-var _route_index: int = 0
-var _shots_dir: String = ""
+@onready var objStructure: MegaStructure = $MegaStructure
+@onready var objCamera: MegaFlyCamera = $FlyCamera
+var nodHud: Label
+var nodHelp: Label
+var _intRouteIndex: int = 0
+var _strShotsFolder: String = ""
 
 
 func _ready() -> void:
-	var args := OS.get_cmdline_user_args()
-	if structure.settings == null:
-		structure.settings = MegaSettings.new()
-	var start_seed := structure.structure_seed
-	for i in args.size():
-		match args[i]:
+	var strArgumentArray := OS.get_cmdline_user_args()
+	if objStructure.objSettings == null:
+		objStructure.objSettings = MegaSettings.new()
+	var intStartSeed := objStructure.intStructureSeed
+	for intIndex in strArgumentArray.size():
+		match strArgumentArray[intIndex]:
 			"--seed":
-				start_seed = int(args[i + 1])
+				intStartSeed = int(strArgumentArray[intIndex + 1])
 			"--ring":
-				structure.settings.layout_mode = MegaSettings.LayoutMode.RING_MAZE
+				objStructure.objSettings.intLayoutMode = MegaSettings.LayoutMode.RING_MAZE
 			"--shots":
-				_shots_dir = args[i + 1]
-	structure.generate_on_ready = false
-	structure.focus_path = structure.get_path_to(ship)
-	structure.substructure_anchor.connect(_on_substructure_anchor)
-	structure.kill_zone_loaded.connect(func(room: int, gate: int, need: int, _c: MegaChunk) -> void:
-		print("[Demo] kill zone for gate %d loaded in cavern %d: spawn %d enemies here" % [gate, room, need]))
+				_strShotsFolder = strArgumentArray[intIndex + 1]
+	objStructure.bolGenerateOnReady = false
+	objStructure.strFocusPath = objStructure.get_path_to(objCamera)
+	objStructure.substructure_anchor.connect(_on_substructure_anchor)
+	objStructure.kill_zone_loaded.connect(func(intRoom: int, intGate: int, intNeed: int, _objChunk: MegaChunk) -> void:
+		print("[Demo] kill zone for gate %d loaded in cavern %d: spawn %d enemies here" % [intGate, intRoom, intNeed]))
 	_make_hud()
-	_generate(start_seed)
-	if _shots_dir != "":
+	_generate(intStartSeed)
+	if _strShotsFolder != "":
 		_take_shots.call_deferred()
 
 
 func _make_hud() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	hud = Label.new()
-	hud.position = Vector2(16, 12)
-	hud.add_theme_font_size_override("font_size", 15)
-	hud.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud.add_theme_constant_override("outline_size", 4)
-	layer.add_child(hud)
-	help = Label.new()
-	help.anchor_top = 1.0
-	help.anchor_bottom = 1.0
-	help.offset_left = 16
-	help.offset_top = -64
-	help.add_theme_font_size_override("font_size", 13)
-	help.add_theme_color_override("font_outline_color", Color.BLACK)
-	help.add_theme_constant_override("outline_size", 4)
-	help.text = "WASD move  E/Q up/down  hold RMB or Tab to look  Shift boost  wheel speed  X noclip\n" + \
+	var nodLayer := CanvasLayer.new()
+	add_child(nodLayer)
+	nodHud = Label.new()
+	nodHud.position = Vector2(16, 12)
+	nodHud.add_theme_font_size_override("font_size", 15)
+	nodHud.add_theme_color_override("font_outline_color", Color.BLACK)
+	nodHud.add_theme_constant_override("outline_size", 4)
+	nodLayer.add_child(nodHud)
+	nodHelp = Label.new()
+	nodHelp.anchor_top = 1.0
+	nodHelp.anchor_bottom = 1.0
+	nodHelp.offset_left = 16
+	nodHelp.offset_top = -64
+	nodHelp.add_theme_font_size_override("font_size", 13)
+	nodHelp.add_theme_color_override("font_outline_color", Color.BLACK)
+	nodHelp.add_theme_constant_override("outline_size", 4)
+	nodHelp.text = "WASD move  E/Q up/down  hold RMB or Tab to look  Shift boost  wheel speed  X noclip\n" + \
 			"G new seed  Enter regenerate  [ ] prev/next seed  M grid/ring  T next cavern on route  Y outside  1 finish next gate  K kill here  P map  H hud"
-	layer.add_child(help)
+	nodLayer.add_child(nodHelp)
 
 
-func _generate(new_seed: int) -> void:
-	structure.generate(new_seed)
-	_route_index = 0
-	ship.set_view(structure.get_start_transform())
+func _generate(intNewSeed: int) -> void:
+	objStructure.generate(intNewSeed)
+	_intRouteIndex = 0
+	objCamera.set_view(objStructure.get_start_transform())
 
 
-func _process(_delta: float) -> void:
-	if hud.visible:
-		hud.text = structure.progress_text() + "Camera speed %.0f m/s (cruise %.0f)%s   %d fps" % [
-				ship.velocity.length(), ship.cruise_speed, "  NOCLIP" if ship.noclip else "",
+func _process(_fltDelta: float) -> void:
+	if nodHud.visible:
+		nodHud.text = objStructure.progress_text() + "Camera speed %.0f m/s (cruise %.0f)%s   %d fps" % [
+				objCamera.velocity.length(), objCamera.fltCruiseSpeed, "  NOCLIP" if objCamera.bolNoclip else "",
 				Engine.get_frames_per_second()]
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not (event as InputEventKey).pressed or (event as InputEventKey).echo:
+func _unhandled_input(objEvent: InputEvent) -> void:
+	if not (objEvent is InputEventKey) or not (objEvent as InputEventKey).pressed or (objEvent as InputEventKey).echo:
 		return
-	match (event as InputEventKey).keycode:
+	match (objEvent as InputEventKey).keycode:
 		KEY_G:
 			_generate(randi() % 1000000)
 		KEY_ENTER, KEY_KP_ENTER:
-			_generate(structure.structure_seed)
+			_generate(objStructure.intStructureSeed)
 		KEY_BRACKETLEFT:
-			_generate(maxi(structure.structure_seed - 1, 0))
+			_generate(maxi(objStructure.intStructureSeed - 1, 0))
 		KEY_BRACKETRIGHT:
-			_generate(structure.structure_seed + 1)
+			_generate(objStructure.intStructureSeed + 1)
 		KEY_M:
-			var st := structure.settings
-			st.layout_mode = MegaSettings.LayoutMode.RING_MAZE \
-					if st.layout_mode == MegaSettings.LayoutMode.GRID_DUNGEON else MegaSettings.LayoutMode.GRID_DUNGEON
-			_generate(structure.structure_seed)
+			var objSettings := objStructure.objSettings
+			objSettings.intLayoutMode = MegaSettings.LayoutMode.RING_MAZE \
+					if objSettings.intLayoutMode == MegaSettings.LayoutMode.GRID_DUNGEON else MegaSettings.LayoutMode.GRID_DUNGEON
+			_generate(objStructure.intStructureSeed)
 		KEY_T:
 			_jump_along_route()
 		KEY_Y:
-			ship.set_view(structure.get_entry_transform(structure.layout.links[0].radius * 6.0))
+			objCamera.set_view(objStructure.get_entry_transform(objStructure.objLayout.objLinkArray[0].fltRadius * 6.0))
 		KEY_1:
-			for g in structure.layout.gates:
-				if not structure.objectives.is_open(g.id):
-					structure.objectives.open_gate(g.id)
+			for dicGate in objStructure.objLayout.dicGateArray:
+				if not objStructure.objObjectives.is_open(dicGate.id):
+					objStructure.objObjectives.open_gate(dicGate.id)
 					break
 		KEY_K:
-			if not structure.report_kill(ship.global_position):
+			if not objStructure.report_kill(objCamera.global_position):
 				print("[Demo] kill not counted (no shut kill-count gate objective in this cavern)")
 		KEY_P:
-			print(structure.layout.ascii_map())
+			print(objStructure.objLayout.ascii_map())
 		KEY_H:
-			hud.visible = not hud.visible
-			help.visible = hud.visible
+			nodHud.visible = not nodHud.visible
+			nodHelp.visible = nodHud.visible
 
 
 func _jump_along_route() -> void:
-	var path := structure.layout.main_path
-	_route_index = (_route_index + 1) % path.size()
-	var room := structure.layout.rooms[path[_route_index]]
-	var pos := structure.to_global(room.center + Vector3(0.0, room.half.y * 0.3, 0.0))
-	var look := structure.to_global(room.center)
-	if _route_index + 1 < path.size():
-		look = structure.to_global(structure.layout.rooms[path[_route_index + 1]].center)
-	ship.set_view(Transform3D(Basis.looking_at((look - pos).normalized(), Vector3.UP), pos))
-	print("[Demo] jumped to cavern %d (%d of %d on the route)" % [room.id, _route_index + 1, path.size()])
+	var intRouteRoomArray := objStructure.objLayout.intMainPathArray
+	_intRouteIndex = (_intRouteIndex + 1) % intRouteRoomArray.size()
+	var objRoom := objStructure.objLayout.objRoomArray[intRouteRoomArray[_intRouteIndex]]
+	var vc3Position := objStructure.to_global(objRoom.vc3Center + Vector3(0.0, objRoom.vc3Half.y * 0.3, 0.0))
+	var vc3LookAt := objStructure.to_global(objRoom.vc3Center)
+	if _intRouteIndex + 1 < intRouteRoomArray.size():
+		vc3LookAt = objStructure.to_global(objStructure.objLayout.objRoomArray[intRouteRoomArray[_intRouteIndex + 1]].vc3Center)
+	objCamera.set_view(Transform3D(Basis.looking_at((vc3LookAt - vc3Position).normalized(), Vector3.UP), vc3Position))
+	print("[Demo] jumped to cavern %d (%d of %d on the route)" % [objRoom.intId, _intRouteIndex + 1, intRouteRoomArray.size()])
 
 
 ## Example of hooking your own generators into the anchors.
-func _on_substructure_anchor(room_id: int, anchor: Marker3D, radius: float) -> void:
-	print("[Demo] substructure anchor in cavern %d, radius %.0f m, %s" % [room_id, radius, anchor.get_meta("tether")])
+func _on_substructure_anchor(intRoomId: int, nodAnchor: Marker3D, fltRadius: float) -> void:
+	print("[Demo] substructure anchor in cavern %d, radius %.0f m, %s" % [intRoomId, fltRadius, nodAnchor.get_meta("tether")])
 
 
 # ------------------------------------------------------------------ shots ----
 
-func _wait_ready(max_frames: int) -> void:
-	for i in max_frames:
+func _wait_ready(intMaxFrames: int) -> void:
+	for intIndex in intMaxFrames:
 		await get_tree().process_frame
-		if structure.initial_load_done and not structure.busy():
+		if objStructure.bolInitialLoadDone and not objStructure.busy():
 			break
-	for i in 12:
+	for intIndex in 12:
 		await get_tree().process_frame
 
 
-func _shot(name: String) -> void:
+func _shot(strName: String) -> void:
 	await RenderingServer.frame_post_draw
-	var img := get_viewport().get_texture().get_image()
-	DirAccess.make_dir_recursive_absolute(_shots_dir)
-	img.save_png(_shots_dir.path_join(name + ".png"))
-	print("[Demo] saved shot ", name)
+	var resShot := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(_strShotsFolder)
+	resShot.save_png(_strShotsFolder.path_join(strName + ".png"))
+	print("[Demo] saved shot ", strName)
 
 
-func _view(pos_local: Vector3, look_local: Vector3) -> void:
-	var pos := structure.to_global(pos_local)
-	var look := structure.to_global(look_local)
-	ship.set_view(Transform3D(Basis.looking_at((look - pos).normalized(), Vector3.UP), pos))
+func _view(vc3PositionLocal: Vector3, vc3LookLocal: Vector3) -> void:
+	var vc3Position := objStructure.to_global(vc3PositionLocal)
+	var vc3LookAt := objStructure.to_global(vc3LookLocal)
+	objCamera.set_view(Transform3D(Basis.looking_at((vc3LookAt - vc3Position).normalized(), Vector3.UP), vc3Position))
 
 
 func _take_shots() -> void:
-	hud.visible = true
-	var layout := structure.layout
+	nodHud.visible = true
+	var objLayout := objStructure.objLayout
 	await _wait_ready(600)
 	await _shot("01_start_cavern")
-	var start := layout.rooms[layout.start_room]
-	_view(start.center + start.half * Vector3(-0.8, 0.6, -0.8), start.center)
+	var objStartRoom := objLayout.objRoomArray[objLayout.intStartRoom]
+	_view(objStartRoom.vc3Center + objStartRoom.vc3Half * Vector3(-0.8, 0.6, -0.8), objStartRoom.vc3Center)
 	await _wait_ready(300)
-	hud.visible = false
-	help.visible = false
+	nodHud.visible = false
+	nodHelp.visible = false
 	await _shot("02_start_corner")
 	# Inside a tube, looking along it.
-	var tube: MegaLinkData = null
-	for l in layout.links:
-		if l.a >= 0 and l.winding and l.via.is_empty():
-			tube = l
+	var objTube: MegaLinkData = null
+	for objLink in objLayout.objLinkArray:
+		if objLink.intRoomA >= 0 and objLink.bolWinding and objLink.vc3ViaArray.is_empty():
+			objTube = objLink
 			break
-	if tube == null:
-		tube = layout.links[0]
-	var i0 := tube.path.size() / 3
-	_view(tube.path[i0], tube.path[mini(i0 + 3, tube.path.size() - 1)])
+	if objTube == null:
+		objTube = objLayout.objLinkArray[0]
+	var intViewIndex := objTube.vc3PathArray.size() / 3
+	_view(objTube.vc3PathArray[intViewIndex], objTube.vc3PathArray[mini(intViewIndex + 3, objTube.vc3PathArray.size() - 1)])
 	await _wait_ready(300)
 	await _shot("03_tube")
 	# Core.
-	var core := layout.rooms[layout.core_room]
-	_view(core.center + core.half * Vector3(0.85, 0.5, 0.85), core.center - core.half * Vector3(0.3, 0.3, 0.3))
+	var objCore := objLayout.objRoomArray[objLayout.intCoreRoom]
+	_view(objCore.vc3Center + objCore.vc3Half * Vector3(0.85, 0.5, 0.85), objCore.vc3Center - objCore.vc3Half * Vector3(0.3, 0.3, 0.3))
 	await _wait_ready(600)
 	await _shot("04_core")
 	# A gate.
-	if not layout.gates.is_empty():
-		var gl: MegaLinkData = layout.links[layout.gates[0].links[0]]
-		var n := gl.path.size()
-		var from_i := 1 if gl.gate_near_a else n - 2
-		var to_i := mini(from_i + 3, n - 1) if gl.gate_near_a else maxi(from_i - 3, 0)
-		var p0 := gl.path[0] - gl.normal_a * gl.radius * 4.0 if gl.gate_near_a else gl.path[n - 1] - gl.normal_b * gl.radius * 4.0
-		_view(p0, gl.path[to_i])
+	if not objLayout.dicGateArray.is_empty():
+		var objGateLink: MegaLinkData = objLayout.objLinkArray[objLayout.dicGateArray[0].links[0]]
+		var intPointCount := objGateLink.vc3PathArray.size()
+		var intFromIndex := 1 if objGateLink.bolGateNearA else intPointCount - 2
+		var intToIndex := mini(intFromIndex + 3, intPointCount - 1) if objGateLink.bolGateNearA else maxi(intFromIndex - 3, 0)
+		var vc3ViewPoint := objGateLink.vc3PathArray[0] - objGateLink.vc3NormalA * objGateLink.fltRadius * 4.0 if objGateLink.bolGateNearA else objGateLink.vc3PathArray[intPointCount - 1] - objGateLink.vc3NormalB * objGateLink.fltRadius * 4.0
+		_view(vc3ViewPoint, objGateLink.vc3PathArray[intToIndex])
 		await _wait_ready(300)
 		await _shot("05_gate")
 	# Outside.
-	ship.set_view(structure.get_entry_transform(layout.hull.size.length() * 0.18))
-	var out_pos: Vector3 = ship.global_position + Vector3.UP * layout.hull.size.y * 0.5
-	ship.set_view(Transform3D(Basis.looking_at((structure.to_global(layout.hull.get_center()) - out_pos).normalized(), Vector3.UP), out_pos))
+	objCamera.set_view(objStructure.get_entry_transform(objLayout.objHull.size.length() * 0.18))
+	var vc3OutsidePosition: Vector3 = objCamera.global_position + Vector3.UP * objLayout.objHull.size.y * 0.5
+	objCamera.set_view(Transform3D(Basis.looking_at((objStructure.to_global(objLayout.objHull.get_center()) - vc3OutsidePosition).normalized(), Vector3.UP), vc3OutsidePosition))
 	await _wait_ready(200)
 	await _shot("06_exterior")
 	get_tree().quit()

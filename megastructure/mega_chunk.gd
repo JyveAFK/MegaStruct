@@ -5,171 +5,171 @@ extends Node3D
 ## shell). Turns a MegaPieces into MultiMeshes, one StaticBody3D full of box
 ## shapes, lights and feature nodes, a little each frame so nothing hitches.
 
-var kind: String = "room"
-var data_id: int = -1
-var body: StaticBody3D
+var strKind: String = "room"
+var intDataId: int = -1
+var nodBody: StaticBody3D
 ## Tube end caps: 0 = a end, 1 = b end.
-var caps: Dictionary = {}
+var dicCaps: Dictionary = {}
 ## Feature placements already handed to the structure, so it can redo them.
-var spawned: Array = []
-var instance_count: int = 0
-var collider_count: int = 0
-var apply_ms: float = 0.0
+var dicSpawnedArray: Array = []
+var intInstanceCount: int = 0
+var intColliderCount: int = 0
+var fltApplyMs: float = 0.0
 
-var _pieces: MegaPieces
-var _lib: MegaPartLibrary
-var _structure: Node
-var _stage: int = 0
-var _cursor: int = 0
-var _skip_collider_cat: Dictionary = {}
-
-
-func begin(pieces: MegaPieces, lib: MegaPartLibrary, structure: Node, layer: int, mask: int) -> void:
-	_pieces = pieces
-	_lib = lib
-	_structure = structure
-	transform = pieces.origin
-	body = StaticBody3D.new()
-	body.name = "Body"
-	body.collision_layer = layer
-	body.collision_mask = mask
-	add_child(body)
-	for cat in MegaPieces.CAT_COUNT:
-		for v in lib.variants[cat]:
-			if v.mode != MegaPartSet.Mode.BATCHED:
-				_skip_collider_cat[cat] = true
+var _objPieces: MegaPieces
+var _objLibrary: MegaPartLibrary
+var _nodStructure: Node
+var _intStage: int = 0
+var _intCursor: int = 0
+var _dicSkipColliderCategories: Dictionary = {}
 
 
-## Does up to `budget_usec` of work. Returns true when the chunk is complete.
-func step(budget_usec: int) -> bool:
-	var t0 := Time.get_ticks_usec()
-	while _stage < 4:
-		match _stage:
+func begin(objPieces: MegaPieces, objLibrary: MegaPartLibrary, nodStructure: Node, intLayer: int, intMask: int) -> void:
+	_objPieces = objPieces
+	_objLibrary = objLibrary
+	_nodStructure = nodStructure
+	transform = objPieces.trnOrigin
+	nodBody = StaticBody3D.new()
+	nodBody.name = "Body"
+	nodBody.collision_layer = intLayer
+	nodBody.collision_mask = intMask
+	add_child(nodBody)
+	for intCategory in MegaPieces.CAT_COUNT:
+		for dicVariant in objLibrary.dicVariantArray[intCategory]:
+			if dicVariant.mode != MegaPartSet.Mode.BATCHED:
+				_dicSkipColliderCategories[intCategory] = true
+
+
+## Does up to `intBudgetUsec` of work. Returns true when the chunk is complete.
+func step(intBudgetUsec: int) -> bool:
+	var intStartTime := Time.get_ticks_usec()
+	while _intStage < 4:
+		match _intStage:
 			0:
-				if _cursor >= MegaPieces.CAT_COUNT:
-					_stage = 1
-					_cursor = 0
+				if _intCursor >= MegaPieces.CAT_COUNT:
+					_intStage = 1
+					_intCursor = 0
 				else:
-					_build_category(_cursor)
-					_cursor += 1
+					_build_category(_intCursor)
+					_intCursor += 1
 			1:
-				var n := _pieces.collider_xf.size()
-				var stop := mini(_cursor + 120, n)
-				for i in range(_cursor, stop):
-					if _skip_collider_cat.has(_pieces.collider_cat[i]):
+				var intCount := _objPieces.trnColliderArray.size()
+				var intStop := mini(_intCursor + 120, intCount)
+				for intIndex in range(_intCursor, intStop):
+					if _dicSkipColliderCategories.has(_objPieces.intColliderCategoryArray[intIndex]):
 						continue
-					var shape := BoxShape3D.new()
-					shape.size = _pieces.collider_size[i]
-					var owner_id := body.create_shape_owner(body)
-					body.shape_owner_set_transform(owner_id, _pieces.collider_xf[i])
-					body.shape_owner_add_shape(owner_id, shape)
-					collider_count += 1
-				_cursor = stop
-				if _cursor >= n:
-					_stage = 2
-					_cursor = 0
+					var resShape := BoxShape3D.new()
+					resShape.size = _objPieces.vc3ColliderSizeArray[intIndex]
+					var intOwnerId := nodBody.create_shape_owner(nodBody)
+					nodBody.shape_owner_set_transform(intOwnerId, _objPieces.trnColliderArray[intIndex])
+					nodBody.shape_owner_add_shape(intOwnerId, resShape)
+					intColliderCount += 1
+				_intCursor = intStop
+				if _intCursor >= intCount:
+					_intStage = 2
+					_intCursor = 0
 			2:
-				for l in _pieces.lights:
-					var light := OmniLight3D.new()
-					light.position = l.pos
-					light.light_color = l.color
-					light.omni_range = l.range
-					light.light_energy = l.energy
-					light.omni_attenuation = 0.7
-					light.shadow_enabled = false
-					add_child(light)
-				_stage = 3
-				_cursor = 0
+				for dicLight in _objPieces.dicLightArray:
+					var nodLight := OmniLight3D.new()
+					nodLight.position = dicLight.pos
+					nodLight.light_color = dicLight.color
+					nodLight.omni_range = dicLight.range
+					nodLight.light_energy = dicLight.energy
+					nodLight.omni_attenuation = 0.7
+					nodLight.shadow_enabled = false
+					add_child(nodLight)
+				_intStage = 3
+				_intCursor = 0
 			3:
-				var n2 := _pieces.spawns.size()
-				var stop2 := mini(_cursor + 8, n2)
-				for i in range(_cursor, stop2):
-					spawned.append(_pieces.spawns[i])
-					_structure.call("spawn_feature", self, _pieces.spawns[i])
-				_cursor = stop2
-				if _cursor >= n2:
-					_stage = 4
-		if Time.get_ticks_usec() - t0 > budget_usec:
+				var intSpawnCount := _objPieces.dicSpawnArray.size()
+				var intSpawnStop := mini(_intCursor + 8, intSpawnCount)
+				for intIndex in range(_intCursor, intSpawnStop):
+					dicSpawnedArray.append(_objPieces.dicSpawnArray[intIndex])
+					_nodStructure.call("spawn_feature", self, _objPieces.dicSpawnArray[intIndex])
+				_intCursor = intSpawnStop
+				if _intCursor >= intSpawnCount:
+					_intStage = 4
+		if Time.get_ticks_usec() - intStartTime > intBudgetUsec:
 			break
-	apply_ms += float(Time.get_ticks_usec() - t0) / 1000.0
-	if _stage >= 4:
-		_pieces = null
+	fltApplyMs += float(Time.get_ticks_usec() - intStartTime) / 1000.0
+	if _intStage >= 4:
+		_objPieces = null
 		return true
 	return false
 
 
-func _build_category(cat: int) -> void:
-	var list: Array = _pieces.xforms[cat]
-	var total := list.size()
-	if total == 0:
+func _build_category(intCategory: int) -> void:
+	var trnSlotArray: Array = _objPieces.trnTransformArray[intCategory]
+	var intTotal := trnSlotArray.size()
+	if intTotal == 0:
 		return
-	instance_count += total
-	var cols: PackedColorArray = _pieces.colors[cat]
-	var picks: PackedInt32Array = _pieces.picks[cat]
-	var variants: Array = _lib.variants[cat]
-	var vcount := variants.size()
-	var buckets: Array = []
-	for v in vcount:
-		buckets.append(PackedInt32Array())
-	if vcount == 1:
-		var all := PackedInt32Array()
-		all.resize(total)
-		for i in total:
-			all[i] = i
-		buckets[0] = all
+	intInstanceCount += intTotal
+	var colInstanceArray: PackedColorArray = _objPieces.colInstanceArray[intCategory]
+	var intPickArray: PackedInt32Array = _objPieces.intPickArray[intCategory]
+	var dicVariantArray: Array = _objLibrary.dicVariantArray[intCategory]
+	var intVariantCount := dicVariantArray.size()
+	var intBucketArray: Array = []
+	for intVariant in intVariantCount:
+		intBucketArray.append(PackedInt32Array())
+	if intVariantCount == 1:
+		var intAllIndexArray := PackedInt32Array()
+		intAllIndexArray.resize(intTotal)
+		for intIndex in intTotal:
+			intAllIndexArray[intIndex] = intIndex
+		intBucketArray[0] = intAllIndexArray
 	else:
-		for i in total:
-			buckets[picks[i] % vcount].append(i)
-	for vi in vcount:
-		var idx: PackedInt32Array = buckets[vi]
-		if idx.is_empty():
+		for intIndex in intTotal:
+			intBucketArray[intPickArray[intIndex] % intVariantCount].append(intIndex)
+	for intVariantIndex in intVariantCount:
+		var intIndexArray: PackedInt32Array = intBucketArray[intVariantIndex]
+		if intIndexArray.is_empty():
 			continue
-		var variant: Dictionary = variants[vi]
-		var inv: Vector3 = variant.inv_size
-		var fit := Transform3D(Basis.from_scale(inv), Vector3.ZERO)
-		if variant.mode == MegaPartSet.Mode.FULL_SCENES:
-			var scene: PackedScene = variant.scene
-			for i in idx:
-				var node := scene.instantiate()
-				if node is Node3D:
-					(node as Node3D).transform = (list[i] as Transform3D) * fit
-				add_child(node)
+		var dicVariant: Dictionary = dicVariantArray[intVariantIndex]
+		var vc3InverseSize: Vector3 = dicVariant.inv_size
+		var trnFit := Transform3D(Basis.from_scale(vc3InverseSize), Vector3.ZERO)
+		if dicVariant.mode == MegaPartSet.Mode.FULL_SCENES:
+			var resScene: PackedScene = dicVariant.scene
+			for intIndex in intIndexArray:
+				var nodNode := resScene.instantiate()
+				if nodNode is Node3D:
+					(nodNode as Node3D).transform = (trnSlotArray[intIndex] as Transform3D) * trnFit
+				add_child(nodNode)
 			continue
-		for part in variant.meshes:
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = true
-			mm.mesh = part[0]
-			mm.instance_count = idx.size()
-			var local: Transform3D = fit * (part[1] as Transform3D)
-			var k := 0
-			for i in idx:
-				mm.set_instance_transform(k, (list[i] as Transform3D) * local)
-				mm.set_instance_color(k, cols[i])
-				k += 1
-			var mmi := MultiMeshInstance3D.new()
-			mmi.name = "%s_%d" % [MegaPieces.CAT_NAMES[cat], vi]
-			mmi.multimesh = mm
-			if part[2] != null:
-				mmi.material_override = part[2]
-			if cat == MegaPieces.Cat.LIGHT or cat == MegaPieces.Cat.GLOW or cat == MegaPieces.Cat.CABLE:
-				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mmi)
-		if variant.mode == MegaPartSet.Mode.BATCHED_SCENE_COLLISION:
-			for i in idx:
-				var xf: Transform3D = list[i]
-				var slot := Vector3(xf.basis.x.length(), xf.basis.y.length(), xf.basis.z.length())
-				var scale := slot * inv
-				var ortho := Transform3D(xf.basis.orthonormalized(), xf.origin)
-				for sh in variant.shapes:
-					var sxf: Transform3D = sh[1]
-					sxf.origin = sxf.origin * scale
-					var owner_id := body.create_shape_owner(body)
-					body.shape_owner_set_transform(owner_id, ortho * sxf)
-					body.shape_owner_add_shape(owner_id, _lib.scaled_shape(sh[0], scale))
-					collider_count += 1
+		for objPart in dicVariant.meshes:
+			var resMultiMesh := MultiMesh.new()
+			resMultiMesh.transform_format = MultiMesh.TRANSFORM_3D
+			resMultiMesh.use_colors = true
+			resMultiMesh.mesh = objPart[0]
+			resMultiMesh.instance_count = intIndexArray.size()
+			var trnLocal: Transform3D = trnFit * (objPart[1] as Transform3D)
+			var intInstance := 0
+			for intIndex in intIndexArray:
+				resMultiMesh.set_instance_transform(intInstance, (trnSlotArray[intIndex] as Transform3D) * trnLocal)
+				resMultiMesh.set_instance_color(intInstance, colInstanceArray[intIndex])
+				intInstance += 1
+			var nodMultiMesh := MultiMeshInstance3D.new()
+			nodMultiMesh.name = "%s_%d" % [MegaPieces.CAT_NAMES[intCategory], intVariantIndex]
+			nodMultiMesh.multimesh = resMultiMesh
+			if objPart[2] != null:
+				nodMultiMesh.material_override = objPart[2]
+			if intCategory == MegaPieces.Cat.LIGHT or intCategory == MegaPieces.Cat.GLOW or intCategory == MegaPieces.Cat.CABLE:
+				nodMultiMesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(nodMultiMesh)
+		if dicVariant.mode == MegaPartSet.Mode.BATCHED_SCENE_COLLISION:
+			for intIndex in intIndexArray:
+				var trnTransform: Transform3D = trnSlotArray[intIndex]
+				var vc3SlotSize := Vector3(trnTransform.basis.x.length(), trnTransform.basis.y.length(), trnTransform.basis.z.length())
+				var vc3Scale := vc3SlotSize * vc3InverseSize
+				var trnUnscaled := Transform3D(trnTransform.basis.orthonormalized(), trnTransform.origin)
+				for objShapeEntry in dicVariant.shapes:
+					var trnShapeLocal: Transform3D = objShapeEntry[1]
+					trnShapeLocal.origin = trnShapeLocal.origin * vc3Scale
+					var intOwnerId := nodBody.create_shape_owner(nodBody)
+					nodBody.shape_owner_set_transform(intOwnerId, trnUnscaled * trnShapeLocal)
+					nodBody.shape_owner_add_shape(intOwnerId, _objLibrary.scaled_shape(objShapeEntry[0], vc3Scale))
+					intColliderCount += 1
 
 
-func set_cap_visible(end: int, show: bool) -> void:
-	if caps.has(end) and is_instance_valid(caps[end]):
-		(caps[end] as Node3D).visible = show
+func set_cap_visible(intEnd: int, bolShow: bool) -> void:
+	if dicCaps.has(intEnd) and is_instance_valid(dicCaps[intEnd]):
+		(dicCaps[intEnd] as Node3D).visible = bolShow

@@ -9,492 +9,492 @@ extends RefCounted
 ## Everything is in the cavern's own space (origin at its centre).
 
 class Ctx:
-	var p: MegaPieces
-	var rng: RandomNumberGenerator
-	var s: MegaSettings
-	var room: MegaRoomData
-	var half: Vector3
-	var tile: float
+	var objPieces: MegaPieces
+	var objRng: RandomNumberGenerator
+	var objSettings: MegaSettings
+	var objRoom: MegaRoomData
+	var vc3Half: Vector3
+	var fltTile: float
 	## Keep-clear capsules: [a, b, radius]
-	var lanes: Array = []
+	var objLaneArray: Array = []
 	## Keep-clear spheres: [centre, radius]
-	var spheres: Array = []
-	var wall_col: Color
-	var theme: Color
-	var frames: Array = []
+	var objSphereArray: Array = []
+	var colWall: Color
+	var colTheme: Color
+	var dicFrameArray: Array = []
 	## Scales counts with floor area, so the giant core gets its share.
-	var area: float = 1.0
+	var fltArea: float = 1.0
 
 
-static func build(room: MegaRoomData, layout: MegaLayout, placeholder_substructures: bool) -> MegaPieces:
-	var t0 := Time.get_ticks_usec()
-	var c := Ctx.new()
-	c.p = MegaPieces.new()
-	c.p.origin = room.xform()
-	c.rng = RandomNumberGenerator.new()
-	c.rng.seed = room.room_seed
-	c.s = layout.settings
-	c.room = room
-	c.half = room.half
-	c.tile = c.s.tile()
-	c.wall_col = c.s.wall_color
-	c.theme = c.s.theme_color(room.theme)
-	var ref := c.s.cav()
-	c.area = clampf((room.half.x * room.half.z * 4.0) / maxf(ref.x * ref.z, 1.0), 0.4, 8.0)
-	for lane in port_lanes(room, c.s):
-		c.lanes.append([lane[0], lane[1], float(lane[2]) * c.s.lane_clearance])
-	_walls(c)
-	_objectives(c)
-	_substructures(c, placeholder_substructures)
-	_columns(c)
-	_beams(c)
-	_braces(c)
-	_spikes(c)
-	_platforms(c)
-	_cables(c)
-	c.p.apply_jitter(c.s.jitter_position * c.s.master_scale, c.s.jitter_scale, room.room_seed ^ 0x51a7)
-	c.p.compute_aabb()
-	c.p.build_ms = float(Time.get_ticks_usec() - t0) / 1000.0
-	return c.p
+static func build(objRoom: MegaRoomData, objLayout: MegaLayout, bolPlaceholderSubstructures: bool) -> MegaPieces:
+	var intStartTime := Time.get_ticks_usec()
+	var objContext := Ctx.new()
+	objContext.objPieces = MegaPieces.new()
+	objContext.objPieces.trnOrigin = objRoom.xform()
+	objContext.objRng = RandomNumberGenerator.new()
+	objContext.objRng.seed = objRoom.intRoomSeed
+	objContext.objSettings = objLayout.objSettings
+	objContext.objRoom = objRoom
+	objContext.vc3Half = objRoom.vc3Half
+	objContext.fltTile = objContext.objSettings.tile()
+	objContext.colWall = objContext.objSettings.colWall
+	objContext.colTheme = objContext.objSettings.theme_color(objRoom.intTheme)
+	var vc3ReferenceSize := objContext.objSettings.cav()
+	objContext.fltArea = clampf((objRoom.vc3Half.x * objRoom.vc3Half.z * 4.0) / maxf(vc3ReferenceSize.x * vc3ReferenceSize.z, 1.0), 0.4, 8.0)
+	for objLane in port_lanes(objRoom, objContext.objSettings):
+		objContext.objLaneArray.append([objLane[0], objLane[1], float(objLane[2]) * objContext.objSettings.fltLaneClearance])
+	_walls(objContext)
+	_objectives(objContext)
+	_substructures(objContext, bolPlaceholderSubstructures)
+	_columns(objContext)
+	_beams(objContext)
+	_braces(objContext)
+	_spikes(objContext)
+	_platforms(objContext)
+	_cables(objContext)
+	objContext.objPieces.apply_jitter(objContext.objSettings.fltJitterPosition * objContext.objSettings.fltMasterScale, objContext.objSettings.fltJitterScale, objRoom.intRoomSeed ^ 0x51a7)
+	objContext.objPieces.compute_aabb()
+	objContext.objPieces.fltBuildMs = float(Time.get_ticks_usec() - intStartTime) / 1000.0
+	return objContext.objPieces
 
 
 ## Flight lanes every opening keeps clear: straight out of the opening (ships
 ## leave a tube along its axis), then on to the cavern centre.
 ## Each entry is [from, to, tube radius] in cavern space.
-static func port_lanes(room: MegaRoomData, s: MegaSettings) -> Array:
-	var out: Array = []
-	for port in room.ports:
-		var axis: int = port.wall >> 1
-		var n: Vector3 = MegaWallBuilder.wall_frame(port.wall, room.half).n
-		var r: float = port.radius
-		var reach := minf(room.half[axis] * 0.6, r * 5.0)
-		var bend: Vector3 = port.local + n * reach
-		out.append([port.local, bend, r])
-		out.append([bend, Vector3.ZERO, r])
-	return out
+static func port_lanes(objRoom: MegaRoomData, objSettings: MegaSettings) -> Array:
+	var objLaneArray: Array = []
+	for dicPort in objRoom.dicPortArray:
+		var intAxis: int = dicPort.wall >> 1
+		var vc3Normal: Vector3 = MegaWallBuilder.wall_frame(dicPort.wall, objRoom.vc3Half).n
+		var fltRadius: float = dicPort.radius
+		var fltReach := minf(objRoom.vc3Half[intAxis] * 0.6, fltRadius * 5.0)
+		var vc3Bend: Vector3 = dicPort.local + vc3Normal * fltReach
+		objLaneArray.append([dicPort.local, vc3Bend, fltRadius])
+		objLaneArray.append([vc3Bend, Vector3.ZERO, fltRadius])
+	return objLaneArray
 
 
 # ----------------------------------------------------------------- walls ----
 
-static func _walls(c: Ctx) -> void:
-	var glow_walls: Array[int] = []
-	for i in c.s.glow_slots:
-		glow_walls.append([0, 1, 4, 5][c.rng.randi_range(0, 3)])
-	var glow_col := Color(c.theme.r * 2.6, c.theme.g * 2.6, c.theme.b * 2.6)
-	var light_spots: Array[Vector3] = []
-	for wall in 6:
-		var f := MegaWallBuilder.wall_frame(wall, c.half)
-		c.frames.append(f)
-		var openings: Array = []
-		for port in c.room.ports:
-			if port.wall == wall:
-				var rel: Vector3 = port.local - f.origin
-				openings.append([rel.dot(f.u), rel.dot(f.v), port.radius])
-		var style := -1
-		if wall == 3:
-			style = MegaWallBuilder.Style.COFFER if c.rng.randf() < 0.5 else MegaWallBuilder.Style.TERRACE
-		var info := MegaWallBuilder.build_wall(c.p, c.rng, f.origin, f.u, f.v, f.n, f.hu, f.hv, openings, {
-			"tile": c.tile, "thickness": c.tile * 0.6, "relief": c.tile * 0.45 * c.s.wall_relief,
-			"color": c.wall_col, "style": style, "glow": glow_walls.count(wall), "glow_color": glow_col,
-			"collide_relief": c.s.wall_collision_follows_relief and c.s.wall_relief > 0.0, "frames": true})
-		f["openings"] = openings
-		for g in info.glows:
-			light_spots.append(g + f.n * c.tile * 2.5)
-	if not c.s.room_lights:
+static func _walls(objContext: Ctx) -> void:
+	var intGlowWallArray: Array[int] = []
+	for intIndex in objContext.objSettings.intGlowSlots:
+		intGlowWallArray.append([0, 1, 4, 5][objContext.objRng.randi_range(0, 3)])
+	var colGlow := Color(objContext.colTheme.r * 2.6, objContext.colTheme.g * 2.6, objContext.colTheme.b * 2.6)
+	var vc3LightSpotArray: Array[Vector3] = []
+	for intWall in 6:
+		var dicFrame := MegaWallBuilder.wall_frame(intWall, objContext.vc3Half)
+		objContext.dicFrameArray.append(dicFrame)
+		var objOpeningArray: Array = []
+		for dicPort in objContext.objRoom.dicPortArray:
+			if dicPort.wall == intWall:
+				var vc3Relative: Vector3 = dicPort.local - dicFrame.origin
+				objOpeningArray.append([vc3Relative.dot(dicFrame.u), vc3Relative.dot(dicFrame.v), dicPort.radius])
+		var intStyle := -1
+		if intWall == 3:
+			intStyle = MegaWallBuilder.Style.COFFER if objContext.objRng.randf() < 0.5 else MegaWallBuilder.Style.TERRACE
+		var dicWallInfo := MegaWallBuilder.build_wall(objContext.objPieces, objContext.objRng, dicFrame.origin, dicFrame.u, dicFrame.v, dicFrame.n, dicFrame.hu, dicFrame.hv, objOpeningArray, {
+			"tile": objContext.fltTile, "thickness": objContext.fltTile * 0.6, "relief": objContext.fltTile * 0.45 * objContext.objSettings.fltWallRelief,
+			"color": objContext.colWall, "style": intStyle, "glow": intGlowWallArray.count(intWall), "glow_color": colGlow,
+			"collide_relief": objContext.objSettings.bolWallCollisionFollowsRelief and objContext.objSettings.fltWallRelief > 0.0, "frames": true})
+		dicFrame["openings"] = objOpeningArray
+		for vc3Glow in dicWallInfo.glows:
+			vc3LightSpotArray.append(vc3Glow + dicFrame.n * objContext.fltTile * 2.5)
+	if not objContext.objSettings.bolRoomLights:
 		return
-	var reach := maxf(c.half.x, maxf(c.half.y, c.half.z)) * 1.9
-	if light_spots.is_empty():
-		light_spots.append(Vector3(0.0, c.half.y * 0.8, 0.0))
-	for i in mini(light_spots.size(), 3):
-		c.p.lights.append({"pos": light_spots[i], "color": c.theme, "range": reach, "energy": c.s.light_energy})
+	var fltReach := maxf(objContext.vc3Half.x, maxf(objContext.vc3Half.y, objContext.vc3Half.z)) * 1.9
+	if vc3LightSpotArray.is_empty():
+		vc3LightSpotArray.append(Vector3(0.0, objContext.vc3Half.y * 0.8, 0.0))
+	for intIndex in mini(vc3LightSpotArray.size(), 3):
+		objContext.objPieces.dicLightArray.append({"pos": vc3LightSpotArray[intIndex], "color": objContext.colTheme, "range": fltReach, "energy": objContext.objSettings.fltLightEnergy})
 
 
 # ------------------------------------------------------------ keep-clear ----
 
-static func _seg_clear(c: Ctx, a: Vector3, b: Vector3, radius: float) -> bool:
-	for lane in c.lanes:
-		if MegaPieces.segment_distance(a, b, lane[0], lane[1]) < lane[2] + radius:
+static func _seg_clear(objContext: Ctx, vc3From: Vector3, vc3To: Vector3, fltRadius: float) -> bool:
+	for objLane in objContext.objLaneArray:
+		if MegaPieces.segment_distance(vc3From, vc3To, objLane[0], objLane[1]) < objLane[2] + fltRadius:
 			return false
-	for sp in c.spheres:
-		var q := Geometry3D.get_closest_point_to_segment(sp[0], a, b)
-		if q.distance_to(sp[0]) < sp[1] + radius:
+	for objSphere in objContext.objSphereArray:
+		var vc3Nearest := Geometry3D.get_closest_point_to_segment(objSphere[0], vc3From, vc3To)
+		if vc3Nearest.distance_to(objSphere[0]) < objSphere[1] + fltRadius:
 			return false
 	return true
 
 
-static func _find_free(c: Ctx, radius: float, region: float) -> Vector3:
-	for attempt in 60:
-		var pos := Vector3(c.rng.randf_range(-1, 1) * c.half.x, c.rng.randf_range(-1, 1) * c.half.y,
-				c.rng.randf_range(-1, 1) * c.half.z) * region
-		if _seg_clear(c, pos, pos, radius):
-			return pos
+static func _find_free(objContext: Ctx, fltRadius: float, fltRegion: float) -> Vector3:
+	for intAttempt in 60:
+		var vc3Position := Vector3(objContext.objRng.randf_range(-1, 1) * objContext.vc3Half.x, objContext.objRng.randf_range(-1, 1) * objContext.vc3Half.y,
+				objContext.objRng.randf_range(-1, 1) * objContext.vc3Half.z) * fltRegion
+		if _seg_clear(objContext, vc3Position, vc3Position, fltRadius):
+			return vc3Position
 	return Vector3.INF
 
 
 # ------------------------------------------------------------ objectives ----
 
-static func _objectives(c: Ctx) -> void:
-	var room := c.room
-	if room.objective_gate < 0:
+static func _objectives(objContext: Ctx) -> void:
+	var objRoom := objContext.objRoom
+	if objRoom.intObjectiveGate < 0:
 		return
-	match room.objective_type:
+	match objRoom.intObjectiveType:
 		MegaSettings.GATE_KEY_ITEMS:
-			for i in room.objective_count:
-				var rad := c.tile * 0.9
-				var pos := _find_free(c, rad, 0.6)
-				if pos == Vector3.INF:
+			for intIndex in objRoom.intObjectiveCount:
+				var fltRadius := objContext.fltTile * 0.9
+				var vc3Position := _find_free(objContext, fltRadius, 0.6)
+				if vc3Position == Vector3.INF:
 					# Fall back to a ring just outside the lanes.
-					var ang := TAU * float(i) / float(maxi(room.objective_count, 1))
-					pos = Vector3(cos(ang) * c.half.x * 0.5, c.half.y * 0.5, sin(ang) * c.half.z * 0.5)
-				c.spheres.append([pos, rad * 1.6])
-				c.p.spawns.append({"type": "key", "gate": room.objective_gate, "index": i, "radius": rad,
-						"xf": Transform3D(Basis.IDENTITY, pos)})
+					var fltAngle := TAU * float(intIndex) / float(maxi(objRoom.intObjectiveCount, 1))
+					vc3Position = Vector3(cos(fltAngle) * objContext.vc3Half.x * 0.5, objContext.vc3Half.y * 0.5, sin(fltAngle) * objContext.vc3Half.z * 0.5)
+				objContext.objSphereArray.append([vc3Position, fltRadius * 1.6])
+				objContext.objPieces.dicSpawnArray.append({"type": "key", "gate": objRoom.intObjectiveGate, "index": intIndex, "radius": fltRadius,
+						"xf": Transform3D(Basis.IDENTITY, vc3Position)})
 		MegaSettings.GATE_KILL_COUNT:
-			c.p.spawns.append({"type": "kill_zone", "gate": room.objective_gate,
-					"required": room.objective_count, "xf": Transform3D.IDENTITY})
+			objContext.objPieces.dicSpawnArray.append({"type": "kill_zone", "gate": objRoom.intObjectiveGate,
+					"required": objRoom.intObjectiveCount, "xf": Transform3D.IDENTITY})
 		MegaSettings.GATE_DESTROY_SUPPORT:
-			var th := c.tile * 1.3
-			var spot := Vector3(c.half.x * 0.45, 0.0, c.half.z * 0.45)
-			for attempt in 60:
-				var x := c.rng.randf_range(-0.7, 0.7) * c.half.x
-				var z := c.rng.randf_range(-0.7, 0.7) * c.half.z
-				if _seg_clear(c, Vector3(x, -c.half.y, z), Vector3(x, c.half.y, z), th):
-					spot = Vector3(x, 0.0, z)
+			var fltThickness := objContext.fltTile * 1.3
+			var vc3Spot := Vector3(objContext.vc3Half.x * 0.45, 0.0, objContext.vc3Half.z * 0.45)
+			for intAttempt in 60:
+				var fltX := objContext.objRng.randf_range(-0.7, 0.7) * objContext.vc3Half.x
+				var fltZ := objContext.objRng.randf_range(-0.7, 0.7) * objContext.vc3Half.z
+				if _seg_clear(objContext, Vector3(fltX, -objContext.vc3Half.y, fltZ), Vector3(fltX, objContext.vc3Half.y, fltZ), fltThickness):
+					vc3Spot = Vector3(fltX, 0.0, fltZ)
 					break
-			c.lanes.append([Vector3(spot.x, -c.half.y, spot.z), Vector3(spot.x, c.half.y, spot.z), th * 1.4])
-			c.p.spawns.append({"type": "support", "gate": room.objective_gate,
-					"size": Vector3(th, c.half.y * 2.0, th), "xf": Transform3D(Basis.IDENTITY, spot)})
+			objContext.objLaneArray.append([Vector3(vc3Spot.x, -objContext.vc3Half.y, vc3Spot.z), Vector3(vc3Spot.x, objContext.vc3Half.y, vc3Spot.z), fltThickness * 1.4])
+			objContext.objPieces.dicSpawnArray.append({"type": "support", "gate": objRoom.intObjectiveGate,
+					"size": Vector3(fltThickness, objContext.vc3Half.y * 2.0, fltThickness), "xf": Transform3D(Basis.IDENTITY, vc3Spot)})
 
 
 # --------------------------------------------------------- substructures ----
 
-static func _substructures(c: Ctx, placeholder: bool) -> void:
-	var room := c.room
-	var count := 0
-	match room.kind:
+static func _substructures(objContext: Ctx, bolPlaceholder: bool) -> void:
+	var objRoom := objContext.objRoom
+	var intCount := 0
+	match objRoom.intKind:
 		MegaRoomData.Kind.POI:
-			count = 1 + (1 if c.rng.randf() < 0.4 else 0)
+			intCount = 1 + (1 if objContext.objRng.randf() < 0.4 else 0)
 		MegaRoomData.Kind.CORE:
-			count = c.rng.randi_range(2, 3)
+			intCount = objContext.objRng.randi_range(2, 3)
 		MegaRoomData.Kind.START:
-			count = 0
+			intCount = 0
 		_:
-			count = 1 if c.rng.randf() < c.s.substructure_chance else 0
-	var rad := minf(c.half.x, minf(c.half.y, c.half.z)) * 2.0 * c.s.substructure_radius
-	for i in count:
-		var pos := _find_free(c, rad * 1.3, 0.6)
-		if pos == Vector3.INF:
+			intCount = 1 if objContext.objRng.randf() < objContext.objSettings.fltSubstructureChance else 0
+	var fltRadius := minf(objContext.vc3Half.x, minf(objContext.vc3Half.y, objContext.vc3Half.z)) * 2.0 * objContext.objSettings.fltSubstructureRadius
+	for intIndex in intCount:
+		var vc3Position := _find_free(objContext, fltRadius * 1.3, 0.6)
+		if vc3Position == Vector3.INF:
 			continue
-		c.spheres.append([pos, rad * 1.25])
-		var tether := "none"
-		if c.s.substructure_tethers:
-			tether = _tether(c, pos, rad)
-		c.p.spawns.append({"type": "substructure", "index": i, "radius": rad, "room": room.id,
-				"tether": tether, "xf": Transform3D(Basis(Vector3.UP, c.rng.randf() * TAU), pos)})
-		if placeholder:
-			_citadel(c, pos, rad)
+		objContext.objSphereArray.append([vc3Position, fltRadius * 1.25])
+		var strTether := "none"
+		if objContext.objSettings.bolSubstructureTethers:
+			strTether = _tether(objContext, vc3Position, fltRadius)
+		objContext.objPieces.dicSpawnArray.append({"type": "substructure", "index": intIndex, "radius": fltRadius, "room": objRoom.intId,
+				"tether": strTether, "xf": Transform3D(Basis(Vector3.UP, objContext.objRng.randf() * TAU), vc3Position)})
+		if bolPlaceholder:
+			_citadel(objContext, vc3Position, fltRadius)
 
 
 ## Hangs the substructure from the ceiling on chains, or joins it to the
 ## nearest side wall with a gantry. Returns which one was used.
-static func _tether(c: Ctx, pos: Vector3, rad: float) -> String:
-	var chain_col := Color(c.wall_col.r * 0.7, c.wall_col.g * 0.7, c.wall_col.b * 0.7)
-	if c.rng.randf() < 0.6:
-		var tops: Array[Vector3] = []
-		var ok := true
-		for k in 4:
-			var ang := TAU * float(k) / 4.0 + 0.6
-			var foot := pos + Vector3(cos(ang), 0.0, sin(ang)) * rad * 0.45 + Vector3.UP * rad * 0.5
-			var top := Vector3(foot.x + cos(ang) * rad * 0.8, c.half.y, foot.z + sin(ang) * rad * 0.8)
-			top.x = clampf(top.x, -c.half.x, c.half.x)
-			top.z = clampf(top.z, -c.half.z, c.half.z)
-			if not _seg_clear_lanes_only(c, foot, top, c.tile * 0.1):
-				ok = false
+static func _tether(objContext: Ctx, vc3Position: Vector3, fltRadius: float) -> String:
+	var colChain := Color(objContext.colWall.r * 0.7, objContext.colWall.g * 0.7, objContext.colWall.b * 0.7)
+	if objContext.objRng.randf() < 0.6:
+		var vc3ChainPointArray: Array[Vector3] = []
+		var bolClear := true
+		for intChain in 4:
+			var fltAngle := TAU * float(intChain) / 4.0 + 0.6
+			var vc3Foot := vc3Position + Vector3(cos(fltAngle), 0.0, sin(fltAngle)) * fltRadius * 0.45 + Vector3.UP * fltRadius * 0.5
+			var vc3Top := Vector3(vc3Foot.x + cos(fltAngle) * fltRadius * 0.8, objContext.vc3Half.y, vc3Foot.z + sin(fltAngle) * fltRadius * 0.8)
+			vc3Top.x = clampf(vc3Top.x, -objContext.vc3Half.x, objContext.vc3Half.x)
+			vc3Top.z = clampf(vc3Top.z, -objContext.vc3Half.z, objContext.vc3Half.z)
+			if not _seg_clear_lanes_only(objContext, vc3Foot, vc3Top, objContext.fltTile * 0.1):
+				bolClear = false
 				break
-			tops.append(foot)
-			tops.append(top)
-		if ok:
-			for k in range(0, tops.size(), 2):
-				c.p.add_member(MegaPieces.Cat.CABLE, tops[k], tops[k + 1], c.tile * 0.09, chain_col)
+			vc3ChainPointArray.append(vc3Foot)
+			vc3ChainPointArray.append(vc3Top)
+		if bolClear:
+			for intChain in range(0, vc3ChainPointArray.size(), 2):
+				objContext.objPieces.add_member(MegaPieces.Cat.CABLE, vc3ChainPointArray[intChain], vc3ChainPointArray[intChain + 1], objContext.fltTile * 0.09, colChain)
 			return "chains"
 	# Gantry to the nearest side wall.
-	var best := Vector3.ZERO
-	var best_d := INF
-	for cand in [Vector3(c.half.x, pos.y, pos.z), Vector3(-c.half.x, pos.y, pos.z),
-			Vector3(pos.x, pos.y, c.half.z), Vector3(pos.x, pos.y, -c.half.z)]:
-		var d: float = cand.distance_to(pos)
-		if d < best_d and _seg_clear_lanes_only(c, pos, cand, c.tile * 0.6):
-			best_d = d
-			best = cand
-	if best_d < INF:
-		var from := pos + (best - pos).normalized() * rad * 0.4
-		c.p.add_truss(from, best, c.tile * 0.7, c.tile * 0.7, c.tile * 0.1,
-				Color(c.wall_col.r * 1.2, c.wall_col.g * 1.2, c.wall_col.b * 1.2))
+	var vc3BestPoint := Vector3.ZERO
+	var fltBestDistance := INF
+	for vc3Candidate in [Vector3(objContext.vc3Half.x, vc3Position.y, vc3Position.z), Vector3(-objContext.vc3Half.x, vc3Position.y, vc3Position.z),
+			Vector3(vc3Position.x, vc3Position.y, objContext.vc3Half.z), Vector3(vc3Position.x, vc3Position.y, -objContext.vc3Half.z)]:
+		var fltDistance: float = vc3Candidate.distance_to(vc3Position)
+		if fltDistance < fltBestDistance and _seg_clear_lanes_only(objContext, vc3Position, vc3Candidate, objContext.fltTile * 0.6):
+			fltBestDistance = fltDistance
+			vc3BestPoint = vc3Candidate
+	if fltBestDistance < INF:
+		var vc3From := vc3Position + (vc3BestPoint - vc3Position).normalized() * fltRadius * 0.4
+		objContext.objPieces.add_truss(vc3From, vc3BestPoint, objContext.fltTile * 0.7, objContext.fltTile * 0.7, objContext.fltTile * 0.1,
+				Color(objContext.colWall.r * 1.2, objContext.colWall.g * 1.2, objContext.colWall.b * 1.2))
 		return "gantry"
 	return "none"
 
 
-static func _seg_clear_lanes_only(c: Ctx, a: Vector3, b: Vector3, radius: float) -> bool:
-	for lane in c.lanes:
-		if MegaPieces.segment_distance(a, b, lane[0], lane[1]) < lane[2] + radius:
+static func _seg_clear_lanes_only(objContext: Ctx, vc3From: Vector3, vc3To: Vector3, fltRadius: float) -> bool:
+	for objLane in objContext.objLaneArray:
+		if MegaPieces.segment_distance(vc3From, vc3To, objLane[0], objLane[1]) < objLane[2] + fltRadius:
 			return false
 	return true
 
 
 ## Stand-in for a floating citadel so the anchor is visible before real
 ## substructure scenes are assigned.
-static func _citadel(c: Ctx, pos: Vector3, rad: float) -> void:
-	var col := Color(c.wall_col.r * 1.25, c.wall_col.g * 1.25, c.wall_col.b * 1.25)
-	var body := Vector3(rad * 0.85, rad * 0.9, rad * 0.85)
-	c.p.add_box(MegaPieces.Cat.BLOCK, pos, Basis.IDENTITY, body, col, true)
-	var y := pos.y + body.y * 0.5
-	var w := body.x
-	for tier in 3:
-		w *= c.rng.randf_range(0.55, 0.8)
-		var h := rad * c.rng.randf_range(0.2, 0.4)
-		c.p.add_box(MegaPieces.Cat.BLOCK, Vector3(pos.x, y + h * 0.5, pos.z), Basis.IDENTITY, Vector3(w, h, w), col)
-		y += h
-	y = pos.y - body.y * 0.5
-	w = body.x
-	for tier in 4:
-		w *= c.rng.randf_range(0.5, 0.75)
-		var h := rad * c.rng.randf_range(0.25, 0.5)
-		var off := Vector3(c.rng.randf_range(-1, 1), 0.0, c.rng.randf_range(-1, 1)) * rad * 0.08
-		c.p.add_box(MegaPieces.Cat.BLOCK, Vector3(pos.x, y - h * 0.5, pos.z) + off, Basis.IDENTITY, Vector3(w, h, w), col)
-		y -= h
-	c.p.add_box(MegaPieces.Cat.SPIKE, Vector3(pos.x, y - rad * 0.35, pos.z), MegaPieces.basis_along(Vector3.DOWN),
-			Vector3(rad * 0.1, rad * 0.7, rad * 0.1), col)
-	var lamp := Color(c.theme.r * 3.0, c.theme.g * 3.0, c.theme.b * 3.0)
-	for k in 4:
-		var ang := TAU * float(k) / 4.0
-		var d := Vector3(cos(ang), 0.0, sin(ang))
-		c.p.add_box(MegaPieces.Cat.LIGHT, pos + d * (body.x * 0.5 + 1.0) + Vector3.UP * body.y * 0.2,
-				Basis.IDENTITY, Vector3(rad * 0.06, rad * 0.25, rad * 0.06), lamp)
+static func _citadel(objContext: Ctx, vc3Position: Vector3, fltRadius: float) -> void:
+	var colPart := Color(objContext.colWall.r * 1.25, objContext.colWall.g * 1.25, objContext.colWall.b * 1.25)
+	var vc3BodySize := Vector3(fltRadius * 0.85, fltRadius * 0.9, fltRadius * 0.85)
+	objContext.objPieces.add_box(MegaPieces.Cat.BLOCK, vc3Position, Basis.IDENTITY, vc3BodySize, colPart, true)
+	var fltY := vc3Position.y + vc3BodySize.y * 0.5
+	var fltWidth := vc3BodySize.x
+	for intTier in 3:
+		fltWidth *= objContext.objRng.randf_range(0.55, 0.8)
+		var fltHeight := fltRadius * objContext.objRng.randf_range(0.2, 0.4)
+		objContext.objPieces.add_box(MegaPieces.Cat.BLOCK, Vector3(vc3Position.x, fltY + fltHeight * 0.5, vc3Position.z), Basis.IDENTITY, Vector3(fltWidth, fltHeight, fltWidth), colPart)
+		fltY += fltHeight
+	fltY = vc3Position.y - vc3BodySize.y * 0.5
+	fltWidth = vc3BodySize.x
+	for intTier in 4:
+		fltWidth *= objContext.objRng.randf_range(0.5, 0.75)
+		var fltHeight := fltRadius * objContext.objRng.randf_range(0.25, 0.5)
+		var vc3Offset := Vector3(objContext.objRng.randf_range(-1, 1), 0.0, objContext.objRng.randf_range(-1, 1)) * fltRadius * 0.08
+		objContext.objPieces.add_box(MegaPieces.Cat.BLOCK, Vector3(vc3Position.x, fltY - fltHeight * 0.5, vc3Position.z) + vc3Offset, Basis.IDENTITY, Vector3(fltWidth, fltHeight, fltWidth), colPart)
+		fltY -= fltHeight
+	objContext.objPieces.add_box(MegaPieces.Cat.SPIKE, Vector3(vc3Position.x, fltY - fltRadius * 0.35, vc3Position.z), MegaPieces.basis_along(Vector3.DOWN),
+			Vector3(fltRadius * 0.1, fltRadius * 0.7, fltRadius * 0.1), colPart)
+	var colLamp := Color(objContext.colTheme.r * 3.0, objContext.colTheme.g * 3.0, objContext.colTheme.b * 3.0)
+	for intLamp in 4:
+		var fltAngle := TAU * float(intLamp) / 4.0
+		var vc3Direction := Vector3(cos(fltAngle), 0.0, sin(fltAngle))
+		objContext.objPieces.add_box(MegaPieces.Cat.LIGHT, vc3Position + vc3Direction * (vc3BodySize.x * 0.5 + 1.0) + Vector3.UP * vc3BodySize.y * 0.2,
+				Basis.IDENTITY, Vector3(fltRadius * 0.06, fltRadius * 0.25, fltRadius * 0.06), colLamp)
 
 
 # ----------------------------------------------------------------- struts ----
 
-static func _column(c: Ctx, x: float, z: float, th: float) -> bool:
-	var a := Vector3(x, -c.half.y, z)
-	var b := Vector3(x, c.half.y, z)
-	if not _seg_clear(c, a, b, th * 0.9):
+static func _column(objContext: Ctx, fltX: float, fltZ: float, fltThickness: float) -> bool:
+	var vc3From := Vector3(fltX, -objContext.vc3Half.y, fltZ)
+	var vc3To := Vector3(fltX, objContext.vc3Half.y, fltZ)
+	if not _seg_clear(objContext, vc3From, vc3To, fltThickness * 0.9):
 		return false
-	var shade := c.rng.randf_range(1.0, 1.25)
-	var col := Color(c.wall_col.r * shade, c.wall_col.g * shade, c.wall_col.b * shade)
-	c.p.add_member(MegaPieces.Cat.STRUT, a, b, th, col, true, c.rng.randi() & 0xffff)
-	var cap := Vector3(th * 1.9, th * 0.9, th * 1.9)
-	c.p.add_box(MegaPieces.Cat.BLOCK, a + Vector3.UP * cap.y * 0.5, Basis.IDENTITY, cap, col, true)
-	c.p.add_box(MegaPieces.Cat.BLOCK, b - Vector3.UP * cap.y * 0.5, Basis.IDENTITY, cap, col, true)
-	if c.rng.randf() < 0.6:
-		for f in [-0.35, 0.35]:
-			c.p.add_box(MegaPieces.Cat.BLOCK, Vector3(x, c.half.y * f, z), Basis.IDENTITY,
-					Vector3(th * 1.35, th * 0.5, th * 1.35), col)
+	var fltShade := objContext.objRng.randf_range(1.0, 1.25)
+	var colPart := Color(objContext.colWall.r * fltShade, objContext.colWall.g * fltShade, objContext.colWall.b * fltShade)
+	objContext.objPieces.add_member(MegaPieces.Cat.STRUT, vc3From, vc3To, fltThickness, colPart, true, objContext.objRng.randi() & 0xffff)
+	var vc3CapSize := Vector3(fltThickness * 1.9, fltThickness * 0.9, fltThickness * 1.9)
+	objContext.objPieces.add_box(MegaPieces.Cat.BLOCK, vc3From + Vector3.UP * vc3CapSize.y * 0.5, Basis.IDENTITY, vc3CapSize, colPart, true)
+	objContext.objPieces.add_box(MegaPieces.Cat.BLOCK, vc3To - Vector3.UP * vc3CapSize.y * 0.5, Basis.IDENTITY, vc3CapSize, colPart, true)
+	if objContext.objRng.randf() < 0.6:
+		for fltHeightFactor in [-0.35, 0.35]:
+			objContext.objPieces.add_box(MegaPieces.Cat.BLOCK, Vector3(fltX, objContext.vc3Half.y * fltHeightFactor, fltZ), Basis.IDENTITY,
+					Vector3(fltThickness * 1.35, fltThickness * 0.5, fltThickness * 1.35), colPart)
 	return true
 
 
-static func _columns(c: Ctx) -> void:
-	if c.s.strut_density <= 0.0:
+static func _columns(objContext: Ctx) -> void:
+	if objContext.objSettings.fltStrutDensity <= 0.0:
 		return
-	var th := c.tile * c.rng.randf_range(0.55, 1.1)
-	if c.rng.randf() < 0.55:
+	var fltThickness := objContext.fltTile * objContext.objRng.randf_range(0.55, 1.1)
+	if objContext.objRng.randf() < 0.55:
 		# Colonnades: evenly spaced rows of columns.
-		var along_x := c.rng.randf() < 0.5
-		var h_along := c.half.x if along_x else c.half.z
-		var h_across := c.half.z if along_x else c.half.x
-		var per_row := maxi(2, int(round(c.rng.randf_range(3.0, 6.0) * sqrt(c.area) * minf(c.s.strut_density, 2.0))))
-		var offset := c.rng.randf_range(0.3, 0.75) * h_across
-		for side in [-1.0, 1.0]:
-			if side > 0.0 and c.rng.randf() < 0.25:
+		var bolAlongX := objContext.objRng.randf() < 0.5
+		var fltHalfAlong := objContext.vc3Half.x if bolAlongX else objContext.vc3Half.z
+		var fltHalfAcross := objContext.vc3Half.z if bolAlongX else objContext.vc3Half.x
+		var intPerRow := maxi(2, int(round(objContext.objRng.randf_range(3.0, 6.0) * sqrt(objContext.fltArea) * minf(objContext.objSettings.fltStrutDensity, 2.0))))
+		var fltOffset := objContext.objRng.randf_range(0.3, 0.75) * fltHalfAcross
+		for fltSide in [-1.0, 1.0]:
+			if fltSide > 0.0 and objContext.objRng.randf() < 0.25:
 				continue
-			for k in per_row:
-				var along := -h_along + 2.0 * h_along * float(k + 1) / float(per_row + 1)
-				if along_x:
-					_column(c, along, offset * side, th)
+			for intColumn in intPerRow:
+				var fltAlong := -fltHalfAlong + 2.0 * fltHalfAlong * float(intColumn + 1) / float(intPerRow + 1)
+				if bolAlongX:
+					_column(objContext, fltAlong, fltOffset * fltSide, fltThickness)
 				else:
-					_column(c, offset * side, along, th)
+					_column(objContext, fltOffset * fltSide, fltAlong, fltThickness)
 	else:
-		var want := int(round(6.0 * c.s.strut_density * c.area * c.rng.randf_range(0.5, 1.3)))
-		var placed := 0
-		for attempt in want * 4:
-			if placed >= want:
+		var intWantedCount := int(round(6.0 * objContext.objSettings.fltStrutDensity * objContext.fltArea * objContext.objRng.randf_range(0.5, 1.3)))
+		var intPlacedCount := 0
+		for intAttempt in intWantedCount * 4:
+			if intPlacedCount >= intWantedCount:
 				break
-			var x := c.rng.randf_range(-0.85, 0.85) * c.half.x
-			var z := c.rng.randf_range(-0.85, 0.85) * c.half.z
-			if _column(c, x, z, th * c.rng.randf_range(0.7, 1.2)):
-				placed += 1
+			var fltX := objContext.objRng.randf_range(-0.85, 0.85) * objContext.vc3Half.x
+			var fltZ := objContext.objRng.randf_range(-0.85, 0.85) * objContext.vc3Half.z
+			if _column(objContext, fltX, fltZ, fltThickness * objContext.objRng.randf_range(0.7, 1.2)):
+				intPlacedCount += 1
 
 
-static func _beams(c: Ctx) -> void:
-	var want := int(round(5.0 * c.s.strut_density * sqrt(c.area) * c.rng.randf_range(0.5, 1.4)))
-	var placed := 0
-	for attempt in want * 4:
-		if placed >= want:
+static func _beams(objContext: Ctx) -> void:
+	var intWantedCount := int(round(5.0 * objContext.objSettings.fltStrutDensity * sqrt(objContext.fltArea) * objContext.objRng.randf_range(0.5, 1.4)))
+	var intPlacedCount := 0
+	for intAttempt in intWantedCount * 4:
+		if intPlacedCount >= intWantedCount:
 			break
-		var along_x := c.rng.randf() < 0.5
-		var y := c.rng.randf_range(-0.8, 0.8) * c.half.y
-		var th := c.tile * c.rng.randf_range(0.3, 0.7)
-		var a: Vector3
-		var b: Vector3
-		if along_x:
-			var z := c.rng.randf_range(-0.85, 0.85) * c.half.z
-			a = Vector3(-c.half.x, y, z)
-			b = Vector3(c.half.x, y, z)
+		var bolAlongX := objContext.objRng.randf() < 0.5
+		var fltY := objContext.objRng.randf_range(-0.8, 0.8) * objContext.vc3Half.y
+		var fltThickness := objContext.fltTile * objContext.objRng.randf_range(0.3, 0.7)
+		var vc3From: Vector3
+		var vc3To: Vector3
+		if bolAlongX:
+			var fltZ := objContext.objRng.randf_range(-0.85, 0.85) * objContext.vc3Half.z
+			vc3From = Vector3(-objContext.vc3Half.x, fltY, fltZ)
+			vc3To = Vector3(objContext.vc3Half.x, fltY, fltZ)
 		else:
-			var x := c.rng.randf_range(-0.85, 0.85) * c.half.x
-			a = Vector3(x, y, -c.half.z)
-			b = Vector3(x, y, c.half.z)
-		var roll := c.rng.randf()
-		var shade := c.rng.randf_range(1.0, 1.3)
-		var col := Color(c.wall_col.r * shade, c.wall_col.g * shade, c.wall_col.b * shade)
-		if roll < c.s.truss_chance:
-			if not _seg_clear(c, a, b, th * 2.2):
+			var fltX := objContext.objRng.randf_range(-0.85, 0.85) * objContext.vc3Half.x
+			vc3From = Vector3(fltX, fltY, -objContext.vc3Half.z)
+			vc3To = Vector3(fltX, fltY, objContext.vc3Half.z)
+		var fltRoll := objContext.objRng.randf()
+		var fltShade := objContext.objRng.randf_range(1.0, 1.3)
+		var colPart := Color(objContext.colWall.r * fltShade, objContext.colWall.g * fltShade, objContext.colWall.b * fltShade)
+		if fltRoll < objContext.objSettings.fltTrussChance:
+			if not _seg_clear(objContext, vc3From, vc3To, fltThickness * 2.2):
 				continue
-			c.p.add_truss(a, b, th * 3.2, th * 2.4, th * 0.5, col)
-		elif roll < c.s.truss_chance + 0.2:
-			if not _seg_clear(c, a, b, th * 2.0):
+			objContext.objPieces.add_truss(vc3From, vc3To, fltThickness * 3.2, fltThickness * 2.4, fltThickness * 0.5, colPart)
+		elif fltRoll < objContext.objSettings.fltTrussChance + 0.2:
+			if not _seg_clear(objContext, vc3From, vc3To, fltThickness * 2.0):
 				continue
-			c.p.add_member(MegaPieces.Cat.STRUT, a, b, th * 0.8, col, true, c.rng.randi() & 0xffff, th * 3.5)
+			objContext.objPieces.add_member(MegaPieces.Cat.STRUT, vc3From, vc3To, fltThickness * 0.8, colPart, true, objContext.objRng.randi() & 0xffff, fltThickness * 3.5)
 		else:
-			if not _seg_clear(c, a, b, th):
+			if not _seg_clear(objContext, vc3From, vc3To, fltThickness):
 				continue
-			c.p.add_member(MegaPieces.Cat.STRUT, a, b, th, col, true, c.rng.randi() & 0xffff)
-		placed += 1
+			objContext.objPieces.add_member(MegaPieces.Cat.STRUT, vc3From, vc3To, fltThickness, colPart, true, objContext.objRng.randi() & 0xffff)
+		intPlacedCount += 1
 
 
-static func _braces(c: Ctx) -> void:
-	var want := int(round(6.0 * c.s.strut_density * sqrt(c.area) * c.rng.randf_range(0.4, 1.3)))
-	var placed := 0
-	for attempt in want * 4:
-		if placed >= want:
+static func _braces(objContext: Ctx) -> void:
+	var intWantedCount := int(round(6.0 * objContext.objSettings.fltStrutDensity * sqrt(objContext.fltArea) * objContext.objRng.randf_range(0.4, 1.3)))
+	var intPlacedCount := 0
+	for intAttempt in intWantedCount * 4:
+		if intPlacedCount >= intWantedCount:
 			break
-		var wall: int = [0, 1, 4, 5][c.rng.randi_range(0, 3)]
-		var f: Dictionary = c.frames[wall]
-		var n: Vector3 = f.n
-		var u: Vector3 = f.u
-		var hu: float = f.hu
-		var upward := c.rng.randf() < 0.7
-		var y0 := c.rng.randf_range(-0.3, 0.5) * c.half.y * (1.0 if upward else -1.0)
-		var rise := (c.half.y - y0) if upward else (c.half.y + y0)
-		var inward: float = minf(rise, absf((f.origin as Vector3).dot(n)) * 0.9)
-		var a: Vector3 = f.origin + u * (c.rng.randf_range(-0.9, 0.9) * hu) + Vector3.UP * y0
-		var b: Vector3 = a + n * inward + Vector3.UP * (rise if upward else -rise)
-		var th := c.tile * c.rng.randf_range(0.3, 0.65)
-		if not _seg_clear(c, a, b, th):
+		var intWall: int = [0, 1, 4, 5][objContext.objRng.randi_range(0, 3)]
+		var dicFrame: Dictionary = objContext.dicFrameArray[intWall]
+		var vc3Normal: Vector3 = dicFrame.n
+		var vc3AxisU: Vector3 = dicFrame.u
+		var fltHalfU: float = dicFrame.hu
+		var bolUpward := objContext.objRng.randf() < 0.7
+		var fltStartY := objContext.objRng.randf_range(-0.3, 0.5) * objContext.vc3Half.y * (1.0 if bolUpward else -1.0)
+		var fltRise := (objContext.vc3Half.y - fltStartY) if bolUpward else (objContext.vc3Half.y + fltStartY)
+		var fltInward: float = minf(fltRise, absf((dicFrame.origin as Vector3).dot(vc3Normal)) * 0.9)
+		var vc3From: Vector3 = dicFrame.origin + vc3AxisU * (objContext.objRng.randf_range(-0.9, 0.9) * fltHalfU) + Vector3.UP * fltStartY
+		var vc3To: Vector3 = vc3From + vc3Normal * fltInward + Vector3.UP * (fltRise if bolUpward else -fltRise)
+		var fltThickness := objContext.fltTile * objContext.objRng.randf_range(0.3, 0.65)
+		if not _seg_clear(objContext, vc3From, vc3To, fltThickness):
 			continue
-		var shade := c.rng.randf_range(1.0, 1.25)
-		c.p.add_member(MegaPieces.Cat.STRUT, a, b, th,
-				Color(c.wall_col.r * shade, c.wall_col.g * shade, c.wall_col.b * shade), true, c.rng.randi() & 0xffff)
-		placed += 1
+		var fltShade := objContext.objRng.randf_range(1.0, 1.25)
+		objContext.objPieces.add_member(MegaPieces.Cat.STRUT, vc3From, vc3To, fltThickness,
+				Color(objContext.colWall.r * fltShade, objContext.colWall.g * fltShade, objContext.colWall.b * fltShade), true, objContext.objRng.randi() & 0xffff)
+		intPlacedCount += 1
 
 
 # ----------------------------------------------------------------- spikes ----
 
-static func _near_opening(f: Dictionary, cu: float, cv: float, margin: float) -> bool:
-	for op in f.openings:
-		if absf(cu - op[0]) < op[2] + margin and absf(cv - op[1]) < op[2] + margin:
+static func _near_opening(dicFrame: Dictionary, fltCenterU: float, fltCenterV: float, fltMargin: float) -> bool:
+	for objOpening in dicFrame.openings:
+		if absf(fltCenterU - objOpening[0]) < objOpening[2] + fltMargin and absf(fltCenterV - objOpening[1]) < objOpening[2] + fltMargin:
 			return true
 	return false
 
 
-static func _spikes(c: Ctx) -> void:
-	var clusters := int(round(5.0 * c.s.spike_density * c.area * c.rng.randf_range(0.6, 1.4)))
-	var col := Color(c.wall_col.r * 0.85, c.wall_col.g * 0.85, c.wall_col.b * 0.85)
-	for ci in clusters:
-		var roll := c.rng.randf()
-		var wall := 2
-		if roll > 0.45:
-			wall = 3 if roll < 0.65 else [0, 1, 4, 5][c.rng.randi_range(0, 3)]
-		var f: Dictionary = c.frames[wall]
-		var n: Vector3 = f.n
-		var depth_room := absf((f.origin as Vector3).dot(n)) * 2.0
-		var cu := c.rng.randf_range(-0.9, 0.9) * float(f.hu)
-		var cv := c.rng.randf_range(-0.9, 0.9) * float(f.hv)
-		var spread := c.tile * c.rng.randf_range(0.8, 2.6)
-		var big := minf(depth_room * 0.35, c.tile * c.rng.randf_range(2.0, 7.0))
-		for k in c.rng.randi_range(5, 20):
-			var du := c.rng.randfn(0.0, 1.0) * spread
-			var dv := c.rng.randfn(0.0, 1.0) * spread
-			var su := clampf(cu + du, -float(f.hu), float(f.hu))
-			var sv := clampf(cv + dv, -float(f.hv), float(f.hv))
-			if _near_opening(f, su, sv, c.tile * 1.5):
+static func _spikes(objContext: Ctx) -> void:
+	var intClusterCount := int(round(5.0 * objContext.objSettings.fltSpikeDensity * objContext.fltArea * objContext.objRng.randf_range(0.6, 1.4)))
+	var colPart := Color(objContext.colWall.r * 0.85, objContext.colWall.g * 0.85, objContext.colWall.b * 0.85)
+	for intCluster in intClusterCount:
+		var fltRoll := objContext.objRng.randf()
+		var intWall := 2
+		if fltRoll > 0.45:
+			intWall = 3 if fltRoll < 0.65 else [0, 1, 4, 5][objContext.objRng.randi_range(0, 3)]
+		var dicFrame: Dictionary = objContext.dicFrameArray[intWall]
+		var vc3Normal: Vector3 = dicFrame.n
+		var fltRoomDepth := absf((dicFrame.origin as Vector3).dot(vc3Normal)) * 2.0
+		var fltCenterU := objContext.objRng.randf_range(-0.9, 0.9) * float(dicFrame.hu)
+		var fltCenterV := objContext.objRng.randf_range(-0.9, 0.9) * float(dicFrame.hv)
+		var fltSpread := objContext.fltTile * objContext.objRng.randf_range(0.8, 2.6)
+		var fltLongestSpike := minf(fltRoomDepth * 0.35, objContext.fltTile * objContext.objRng.randf_range(2.0, 7.0))
+		for intSpike in objContext.objRng.randi_range(5, 20):
+			var fltOffsetU := objContext.objRng.randfn(0.0, 1.0) * fltSpread
+			var fltOffsetV := objContext.objRng.randfn(0.0, 1.0) * fltSpread
+			var fltSpikeU := clampf(fltCenterU + fltOffsetU, -float(dicFrame.hu), float(dicFrame.hu))
+			var fltSpikeV := clampf(fltCenterV + fltOffsetV, -float(dicFrame.hv), float(dicFrame.hv))
+			if _near_opening(dicFrame, fltSpikeU, fltSpikeV, objContext.fltTile * 1.5):
 				continue
-			var falloff := 1.0 / (1.0 + (du * du + dv * dv) / (spread * spread))
-			var length := maxf(big * falloff * c.rng.randf_range(0.5, 1.0), c.tile * 0.6)
-			var rad := length * c.rng.randf_range(0.035, 0.07)
-			var axis := (n + (f.u as Vector3) * c.rng.randf_range(-0.08, 0.08)
-					+ (f.v as Vector3) * c.rng.randf_range(-0.08, 0.08)).normalized()
-			var base: Vector3 = f.origin + (f.u as Vector3) * su + (f.v as Vector3) * sv
-			var tip := base + axis * length
-			if not _seg_clear(c, base, tip, rad):
+			var fltFalloff := 1.0 / (1.0 + (fltOffsetU * fltOffsetU + fltOffsetV * fltOffsetV) / (fltSpread * fltSpread))
+			var fltLength := maxf(fltLongestSpike * fltFalloff * objContext.objRng.randf_range(0.5, 1.0), objContext.fltTile * 0.6)
+			var fltRadius := fltLength * objContext.objRng.randf_range(0.035, 0.07)
+			var vc3Axis := (vc3Normal + (dicFrame.u as Vector3) * objContext.objRng.randf_range(-0.08, 0.08)
+					+ (dicFrame.v as Vector3) * objContext.objRng.randf_range(-0.08, 0.08)).normalized()
+			var vc3Base: Vector3 = dicFrame.origin + (dicFrame.u as Vector3) * fltSpikeU + (dicFrame.v as Vector3) * fltSpikeV
+			var vc3Tip := vc3Base + vc3Axis * fltLength
+			if not _seg_clear(objContext, vc3Base, vc3Tip, fltRadius):
 				continue
-			c.p.add_box(MegaPieces.Cat.SPIKE, base + axis * length * 0.5, MegaPieces.basis_along(axis),
-					Vector3(rad * 2.0, length, rad * 2.0), col, false, c.rng.randi() & 0xffff)
-			if length > c.tile * 2.5:
-				c.p.add_collider(base + axis * length * 0.4, MegaPieces.basis_along(axis),
-						Vector3(rad, length * 0.8, rad), MegaPieces.Cat.SPIKE)
+			objContext.objPieces.add_box(MegaPieces.Cat.SPIKE, vc3Base + vc3Axis * fltLength * 0.5, MegaPieces.basis_along(vc3Axis),
+					Vector3(fltRadius * 2.0, fltLength, fltRadius * 2.0), colPart, false, objContext.objRng.randi() & 0xffff)
+			if fltLength > objContext.fltTile * 2.5:
+				objContext.objPieces.add_collider(vc3Base + vc3Axis * fltLength * 0.4, MegaPieces.basis_along(vc3Axis),
+						Vector3(fltRadius, fltLength * 0.8, fltRadius), MegaPieces.Cat.SPIKE)
 
 
 # -------------------------------------------------------------- platforms ----
 
-static func _platforms(c: Ctx) -> void:
-	var stacks := int(round(3.0 * c.s.platform_density * sqrt(c.area) * c.rng.randf_range(0.5, 1.5)))
-	var red := Color(3.0, 0.35, 0.25)
-	for si in stacks:
-		var wall: int = [0, 1, 4, 5][c.rng.randi_range(0, 3)]
-		var f: Dictionary = c.frames[wall]
-		var n: Vector3 = f.n
-		var u: Vector3 = f.u
-		var v: Vector3 = f.v
-		var hu: float = f.hu
-		var hv: float = f.hv
-		var cu := c.rng.randf_range(-1.0, 1.0) * maxf(hu - c.tile * 2.0, 0.0)
-		var top := c.rng.randf_range(-0.2, 0.85) * hv
-		var spacing := c.tile * c.rng.randf_range(1.2, 2.5)
-		var length := c.tile * c.rng.randf_range(1.8, 4.0)
-		var width := c.tile * c.rng.randf_range(0.9, 2.0)
-		var thick := c.tile * 0.16
-		var shade := c.rng.randf_range(1.05, 1.35)
-		var col := Color(c.wall_col.r * shade, c.wall_col.g * shade, c.wall_col.b * shade)
-		for k in c.rng.randi_range(2, 6):
-			var cv := top - float(k) * spacing
-			if cv < -hv + c.tile:
+static func _platforms(objContext: Ctx) -> void:
+	var intStackCount := int(round(3.0 * objContext.objSettings.fltPlatformDensity * sqrt(objContext.fltArea) * objContext.objRng.randf_range(0.5, 1.5)))
+	var colWarningLight := Color(3.0, 0.35, 0.25)
+	for intStack in intStackCount:
+		var intWall: int = [0, 1, 4, 5][objContext.objRng.randi_range(0, 3)]
+		var dicFrame: Dictionary = objContext.dicFrameArray[intWall]
+		var vc3Normal: Vector3 = dicFrame.n
+		var vc3AxisU: Vector3 = dicFrame.u
+		var vc3AxisV: Vector3 = dicFrame.v
+		var fltHalfU: float = dicFrame.hu
+		var fltHalfV: float = dicFrame.hv
+		var fltCenterU := objContext.objRng.randf_range(-1.0, 1.0) * maxf(fltHalfU - objContext.fltTile * 2.0, 0.0)
+		var fltTop := objContext.objRng.randf_range(-0.2, 0.85) * fltHalfV
+		var fltSpacing := objContext.fltTile * objContext.objRng.randf_range(1.2, 2.5)
+		var fltLength := objContext.fltTile * objContext.objRng.randf_range(1.8, 4.0)
+		var fltWidth := objContext.fltTile * objContext.objRng.randf_range(0.9, 2.0)
+		var fltThickness := objContext.fltTile * 0.16
+		var fltShade := objContext.objRng.randf_range(1.05, 1.35)
+		var colPart := Color(objContext.colWall.r * fltShade, objContext.colWall.g * fltShade, objContext.colWall.b * fltShade)
+		for intPlatform in objContext.objRng.randi_range(2, 6):
+			var fltCenterV := fltTop - float(intPlatform) * fltSpacing
+			if fltCenterV < -fltHalfV + objContext.fltTile:
 				break
-			if _near_opening(f, cu, cv, c.tile * 1.5 + width * 0.5):
+			if _near_opening(dicFrame, fltCenterU, fltCenterV, objContext.fltTile * 1.5 + fltWidth * 0.5):
 				continue
-			var wp: Vector3 = f.origin + u * cu + v * cv
-			var reach := length * c.rng.randf_range(0.8, 1.1)
-			if not _seg_clear(c, wp, wp + n * reach, width * 0.5):
+			var vc3WallPoint: Vector3 = dicFrame.origin + vc3AxisU * fltCenterU + vc3AxisV * fltCenterV
+			var fltReach := fltLength * objContext.objRng.randf_range(0.8, 1.1)
+			if not _seg_clear(objContext, vc3WallPoint, vc3WallPoint + vc3Normal * fltReach, fltWidth * 0.5):
 				continue
-			c.p.add_box(MegaPieces.Cat.PLATFORM, wp + n * (reach * 0.5), Basis(u, v, n),
-					Vector3(width, thick, reach), col, true, c.rng.randi() & 0xffff)
-			c.p.add_member(MegaPieces.Cat.STRUT, wp - v * (reach * 0.45), wp + n * (reach * 0.65) - v * (thick * 0.5),
-					thick * 0.8, col)
-			for side in [-1.0, 1.0]:
-				c.p.add_box(MegaPieces.Cat.LIGHT, wp + n * (reach - thick) + u * (width * 0.4 * side) + v * thick,
-						Basis(u, v, n), Vector3(thick, thick, thick), red)
-			if c.rng.randf() < 0.5 * c.s.cable_density:
-				c.p.add_cable(wp + n * reach - v * thick, wp - v * (spacing * 0.8), reach * 0.25,
-						c.tile * 0.03, Color(0.03, 0.03, 0.035), 7)
+			objContext.objPieces.add_box(MegaPieces.Cat.PLATFORM, vc3WallPoint + vc3Normal * (fltReach * 0.5), Basis(vc3AxisU, vc3AxisV, vc3Normal),
+					Vector3(fltWidth, fltThickness, fltReach), colPart, true, objContext.objRng.randi() & 0xffff)
+			objContext.objPieces.add_member(MegaPieces.Cat.STRUT, vc3WallPoint - vc3AxisV * (fltReach * 0.45), vc3WallPoint + vc3Normal * (fltReach * 0.65) - vc3AxisV * (fltThickness * 0.5),
+					fltThickness * 0.8, colPart)
+			for fltSide in [-1.0, 1.0]:
+				objContext.objPieces.add_box(MegaPieces.Cat.LIGHT, vc3WallPoint + vc3Normal * (fltReach - fltThickness) + vc3AxisU * (fltWidth * 0.4 * fltSide) + vc3AxisV * fltThickness,
+						Basis(vc3AxisU, vc3AxisV, vc3Normal), Vector3(fltThickness, fltThickness, fltThickness), colWarningLight)
+			if objContext.objRng.randf() < 0.5 * objContext.objSettings.fltCableDensity:
+				objContext.objPieces.add_cable(vc3WallPoint + vc3Normal * fltReach - vc3AxisV * fltThickness, vc3WallPoint - vc3AxisV * (fltSpacing * 0.8), fltReach * 0.25,
+						objContext.fltTile * 0.03, Color(0.03, 0.03, 0.035), 7)
 
 
 # ----------------------------------------------------------------- cables ----
 
-static func _cables(c: Ctx) -> void:
-	var want := int(round(3.0 * c.s.cable_density * sqrt(c.area) * c.rng.randf_range(0.3, 1.5)))
-	var col := Color(0.03, 0.03, 0.035)
-	for i in want:
-		var a := _wall_point(c)
-		var b := _wall_point(c)
-		if a.distance_to(b) < c.tile * 4.0:
+static func _cables(objContext: Ctx) -> void:
+	var intWantedCount := int(round(3.0 * objContext.objSettings.fltCableDensity * sqrt(objContext.fltArea) * objContext.objRng.randf_range(0.3, 1.5)))
+	var colPart := Color(0.03, 0.03, 0.035)
+	for intIndex in intWantedCount:
+		var vc3From := _wall_point(objContext)
+		var vc3To := _wall_point(objContext)
+		if vc3From.distance_to(vc3To) < objContext.fltTile * 4.0:
 			continue
-		if not _seg_clear_lanes_only(c, a, b, 0.0):
+		if not _seg_clear_lanes_only(objContext, vc3From, vc3To, 0.0):
 			continue
-		c.p.add_cable(a, b, a.distance_to(b) * 0.07, c.tile * 0.035, col, 12)
+		objContext.objPieces.add_cable(vc3From, vc3To, vc3From.distance_to(vc3To) * 0.07, objContext.fltTile * 0.035, colPart, 12)
 
 
-static func _wall_point(c: Ctx) -> Vector3:
-	var wall: int = [0, 1, 2, 4, 5][c.rng.randi_range(0, 4)]
-	var f: Dictionary = c.frames[wall]
-	return (f.origin as Vector3) + (f.u as Vector3) * (c.rng.randf_range(-0.95, 0.95) * float(f.hu)) \
-			+ (f.v as Vector3) * (c.rng.randf_range(0.2, 0.95) * float(f.hv) if wall != 2
-			else c.rng.randf_range(-0.95, 0.95) * float(f.hv))
+static func _wall_point(objContext: Ctx) -> Vector3:
+	var intWall: int = [0, 1, 2, 4, 5][objContext.objRng.randi_range(0, 4)]
+	var dicFrame: Dictionary = objContext.dicFrameArray[intWall]
+	return (dicFrame.origin as Vector3) + (dicFrame.u as Vector3) * (objContext.objRng.randf_range(-0.95, 0.95) * float(dicFrame.hu)) \
+			+ (dicFrame.v as Vector3) * (objContext.objRng.randf_range(0.2, 0.95) * float(dicFrame.hv) if intWall != 2
+			else objContext.objRng.randf_range(-0.95, 0.95) * float(dicFrame.hv))

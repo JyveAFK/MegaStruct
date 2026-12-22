@@ -11,846 +11,846 @@ extends RefCounted
 const ROUTE_LINK_BASE := 1000000
 const ROUTE_LINK_STRIDE := 1000
 
-var settings: MegaSettings
-var layout_seed: int = 0
-var rooms: Array[MegaRoomData] = []
-var links: Array[MegaLinkData] = []
-var start_room: int = -1
-var core_room: int = -1
-var entrance_link: int = -1
+var objSettings: MegaSettings
+var intLayoutSeed: int = 0
+var objRoomArray: Array[MegaRoomData] = []
+var objLinkArray: Array[MegaLinkData] = []
+var intStartRoom: int = -1
+var intCoreRoom: int = -1
+var intEntranceLink: int = -1
 ## Direction pointing out of the structure at the entrance.
-var entrance_dir: Vector3 = Vector3.RIGHT
+var vc3EntranceDirection: Vector3 = Vector3.RIGHT
 ## Each gate: { id, links: PackedInt32Array, type, key_room, required }
-var gates: Array = []
+var dicGateArray: Array = []
 ## Cavern ids from the entrance to the core along the shortest route.
-var main_path: PackedInt32Array = PackedInt32Array()
+var intMainPathArray: PackedInt32Array = PackedInt32Array()
 ## Outer shell box.
-var hull: AABB = AABB()
+var objHull: AABB = AABB()
 ## Grid dungeon only: Vector3i cell -> one map character.
-var grid_map: Dictionary = {}
+var dicGridMap: Dictionary = {}
 ## Grid dungeon only: "x,y,z|x,y,z" for each pair of cells joined by a tube.
-var grid_open: Dictionary = {}
+var dicGridOpen: Dictionary = {}
 
-var _nodes: Array = []
-var _cand: Array = []
-var _start: int = 0
-var _core: int = 0
-
-
-static func generate(p_settings: MegaSettings, p_seed: int) -> MegaLayout:
-	var layout := MegaLayout.new()
-	layout.settings = p_settings
-	layout.layout_seed = p_seed
-	layout._build()
-	return layout
+var _dicNodeArray: Array = []
+var _dicCandidateArray: Array = []
+var _intStart: int = 0
+var _intCore: int = 0
 
 
-static func mix_seed(a: int, b: int) -> int:
-	var h: int = (a * 73856093) ^ (b * 19349663) ^ 0x5bd1e995
-	h = (h ^ (h >> 15)) * 0x2c1b3c6d
-	h = (h ^ (h >> 12)) * 0x297a2d39
-	return (h ^ (h >> 15)) & 0x7fffffff
+static func generate(objNewSettings: MegaSettings, intNewSeed: int) -> MegaLayout:
+	var objLayout := MegaLayout.new()
+	objLayout.objSettings = objNewSettings
+	objLayout.intLayoutSeed = intNewSeed
+	objLayout._build()
+	return objLayout
+
+
+static func mix_seed(intSeedA: int, intSeedB: int) -> int:
+	var intHash: int = (intSeedA * 73856093) ^ (intSeedB * 19349663) ^ 0x5bd1e995
+	intHash = (intHash ^ (intHash >> 15)) * 0x2c1b3c6d
+	intHash = (intHash ^ (intHash >> 12)) * 0x297a2d39
+	return (intHash ^ (intHash >> 15)) & 0x7fffffff
 
 
 # ---------------------------------------------------------------- build ----
 
 func _build() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = mix_seed(layout_seed, 101)
-	if settings.layout_mode == MegaSettings.LayoutMode.RING_MAZE:
-		_ring_candidates(rng)
+	var objRng := RandomNumberGenerator.new()
+	objRng.seed = mix_seed(intLayoutSeed, 101)
+	if objSettings.intLayoutMode == MegaSettings.LayoutMode.RING_MAZE:
+		_ring_candidates(objRng)
 	else:
-		_grid_candidates(rng)
-	var temp_links := _carve(rng)
-	_make_rooms_and_links(temp_links, rng)
+		_grid_candidates(objRng)
+	var dicTempLinkArray := _carve(objRng)
+	_make_rooms_and_links(dicTempLinkArray, objRng)
 	_place_ports()
-	for link in links:
-		_build_path(link, rng)
+	for objLink in objLinkArray:
+		_build_path(objLink, objRng)
 	_compute_hull()
 	_add_entrance()
 	_compute_depths()
-	_place_gates(rng)
-	_assign_kinds(rng)
-	_nodes.clear()
-	_cand.clear()
+	_place_gates(objRng)
+	_assign_kinds(objRng)
+	_dicNodeArray.clear()
+	_dicCandidateArray.clear()
 
 
-func _cell_center(c: Vector3i, g: Vector3i, pitch: Vector3) -> Vector3:
-	return (Vector3(c) - (Vector3(g) - Vector3.ONE) * 0.5) * pitch
+func _cell_center(vc3Cell: Vector3i, vc3GridSize: Vector3i, vc3Pitch: Vector3) -> Vector3:
+	return (Vector3(vc3Cell) - (Vector3(vc3GridSize) - Vector3.ONE) * 0.5) * vc3Pitch
 
 
-func _grid_candidates(rng: RandomNumberGenerator) -> void:
-	var s := settings
-	var cav := s.cav()
-	var gap := s.gap()
-	var pitch := cav + Vector3.ONE * gap
-	var g := Vector3i(maxi(s.grid_size.x, 1), maxi(s.grid_size.y, 1), maxi(s.grid_size.z, 1))
-	var cc := Vector3i(clampi(s.core_cells.x, 1, g.x), clampi(s.core_cells.y, 1, g.y), clampi(s.core_cells.z, 1, g.z))
-	var c0 := Vector3i((g.x - cc.x) / 2, (g.y - cc.y) / 2, (g.z - cc.z) / 2)
-	var cell_node: Dictionary = {}
+func _grid_candidates(objRng: RandomNumberGenerator) -> void:
+	var objConfig := objSettings
+	var vc3Cavern := objConfig.cav()
+	var fltGap := objConfig.gap()
+	var vc3Pitch := vc3Cavern + Vector3.ONE * fltGap
+	var vc3GridSize := Vector3i(maxi(objConfig.vc3GridSize.x, 1), maxi(objConfig.vc3GridSize.y, 1), maxi(objConfig.vc3GridSize.z, 1))
+	var vc3CoreSize := Vector3i(clampi(objConfig.vc3CoreCells.x, 1, vc3GridSize.x), clampi(objConfig.vc3CoreCells.y, 1, vc3GridSize.y), clampi(objConfig.vc3CoreCells.z, 1, vc3GridSize.z))
+	var vc3CoreCell := Vector3i((vc3GridSize.x - vc3CoreSize.x) / 2, (vc3GridSize.y - vc3CoreSize.y) / 2, (vc3GridSize.z - vc3CoreSize.z) / 2)
+	var dicCellNode: Dictionary = {}
 	# Node 0 is the core block.
-	var core_center := _cell_center(c0, g, pitch) + (Vector3(cc) - Vector3.ONE) * 0.5 * pitch
-	var core_half := (Vector3(cc) * pitch - Vector3.ONE * gap) * 0.5
-	_nodes.append({"center": core_center, "half": core_half, "yaw": 0.0, "cell": c0})
-	_core = 0
-	for x in g.x:
-		for y in g.y:
-			for z in g.z:
-				var c := Vector3i(x, y, z)
-				var in_core := x >= c0.x and x < c0.x + cc.x and y >= c0.y and y < c0.y + cc.y \
-						and z >= c0.z and z < c0.z + cc.z
-				if in_core:
-					cell_node[c] = 0
+	var vc3CoreCenter := _cell_center(vc3CoreCell, vc3GridSize, vc3Pitch) + (Vector3(vc3CoreSize) - Vector3.ONE) * 0.5 * vc3Pitch
+	var vc3CoreHalf := (Vector3(vc3CoreSize) * vc3Pitch - Vector3.ONE * fltGap) * 0.5
+	_dicNodeArray.append({"center": vc3CoreCenter, "half": vc3CoreHalf, "yaw": 0.0, "cell": vc3CoreCell})
+	_intCore = 0
+	for intX in vc3GridSize.x:
+		for intY in vc3GridSize.y:
+			for intZ in vc3GridSize.z:
+				var vc3Cell := Vector3i(intX, intY, intZ)
+				var bolInCore := intX >= vc3CoreCell.x and intX < vc3CoreCell.x + vc3CoreSize.x and intY >= vc3CoreCell.y and intY < vc3CoreCell.y + vc3CoreSize.y \
+						and intZ >= vc3CoreCell.z and intZ < vc3CoreCell.z + vc3CoreSize.z
+				if bolInCore:
+					dicCellNode[vc3Cell] = 0
 					continue
-				var shrink := Vector3(1.0 - s.size_variation * rng.randf(),
-						1.0 - s.size_variation * rng.randf(), 1.0 - s.size_variation * rng.randf())
-				cell_node[c] = _nodes.size()
-				_nodes.append({"center": _cell_center(c, g, pitch), "half": cav * 0.5 * shrink,
-						"yaw": 0.0, "cell": c})
-	var dirs: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, 0, 1)]
-	for x in g.x:
-		for y in g.y:
-			for z in g.z:
-				var c := Vector3i(x, y, z)
-				for d in dirs:
-					var nb: Vector3i = c + d
-					if nb.x >= g.x or nb.y >= g.y or nb.z >= g.z:
+				var vc3Shrink := Vector3(1.0 - objConfig.fltSizeVariation * objRng.randf(),
+						1.0 - objConfig.fltSizeVariation * objRng.randf(), 1.0 - objConfig.fltSizeVariation * objRng.randf())
+				dicCellNode[vc3Cell] = _dicNodeArray.size()
+				_dicNodeArray.append({"center": _cell_center(vc3Cell, vc3GridSize, vc3Pitch), "half": vc3Cavern * 0.5 * vc3Shrink,
+						"yaw": 0.0, "cell": vc3Cell})
+	var vc3DirectionArray: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, 0, 1)]
+	for intX in vc3GridSize.x:
+		for intY in vc3GridSize.y:
+			for intZ in vc3GridSize.z:
+				var vc3Cell := Vector3i(intX, intY, intZ)
+				for vc3Direction in vc3DirectionArray:
+					var vc3Neighbour: Vector3i = vc3Cell + vc3Direction
+					if vc3Neighbour.x >= vc3GridSize.x or vc3Neighbour.y >= vc3GridSize.y or vc3Neighbour.z >= vc3GridSize.z:
 						continue
-					var ni: int = cell_node[c]
-					var nj: int = cell_node[nb]
-					if ni == nj:
+					var intNodeI: int = dicCellNode[vc3Cell]
+					var intNodeJ: int = dicCellNode[vc3Neighbour]
+					if intNodeI == intNodeJ:
 						continue
-					var w := 1.0
-					if d.y != 0:
-						w = maxf(s.vertical_bias, 0.02)
-					_cand.append({"i": ni, "j": nj, "w": w,
-							"aim_i": _cell_center(nb, g, pitch), "aim_j": _cell_center(c, g, pitch),
-							"ci": c, "cj": nb})
+					var fltWeight := 1.0
+					if vc3Direction.y != 0:
+						fltWeight = maxf(objConfig.fltVerticalBias, 0.02)
+					_dicCandidateArray.append({"i": intNodeI, "j": intNodeJ, "w": fltWeight,
+							"aim_i": _cell_center(vc3Neighbour, vc3GridSize, vc3Pitch), "aim_j": _cell_center(vc3Cell, vc3GridSize, vc3Pitch),
+							"ci": vc3Cell, "cj": vc3Neighbour})
 	# Entrance: a side cell far from the core.
-	var options: Array = []
-	for c in cell_node:
-		if cell_node[c] == 0:
+	var vc3OptionArray: Array = []
+	for vc3CellKey in dicCellNode:
+		if dicCellNode[vc3CellKey] == 0:
 			continue
-		var cell: Vector3i = c
-		if cell.x == 0 or cell.x == g.x - 1 or cell.z == 0 or cell.z == g.z - 1:
-			options.append(cell)
-	if options.is_empty():
-		_start = 0
-		entrance_dir = Vector3.RIGHT
+		var vc3SideCell: Vector3i = vc3CellKey
+		if vc3SideCell.x == 0 or vc3SideCell.x == vc3GridSize.x - 1 or vc3SideCell.z == 0 or vc3SideCell.z == vc3GridSize.z - 1:
+			vc3OptionArray.append(vc3SideCell)
+	if vc3OptionArray.is_empty():
+		_intStart = 0
+		vc3EntranceDirection = Vector3.RIGHT
 		return
-	options.sort_custom(func(p: Vector3i, q: Vector3i) -> bool:
-		var dp := _cell_center(p, g, pitch).distance_squared_to(core_center)
-		var dq := _cell_center(q, g, pitch).distance_squared_to(core_center)
-		if is_equal_approx(dp, dq):
-			return p < q
-		return dp > dq)
-	var top := maxi(1, options.size() / 3)
-	var pick: Vector3i = options[rng.randi_range(0, top - 1)]
-	_start = cell_node[pick]
-	var outs: Array[Vector3] = []
-	if pick.x == 0:
-		outs.append(Vector3.LEFT)
-	if pick.x == g.x - 1:
-		outs.append(Vector3.RIGHT)
-	if pick.z == 0:
-		outs.append(Vector3.FORWARD)
-	if pick.z == g.z - 1:
-		outs.append(Vector3.BACK)
-	entrance_dir = outs[rng.randi_range(0, outs.size() - 1)]
+	vc3OptionArray.sort_custom(func(vc3P: Vector3i, vc3Q: Vector3i) -> bool:
+		var fltDistanceP := _cell_center(vc3P, vc3GridSize, vc3Pitch).distance_squared_to(vc3CoreCenter)
+		var fltDistanceQ := _cell_center(vc3Q, vc3GridSize, vc3Pitch).distance_squared_to(vc3CoreCenter)
+		if is_equal_approx(fltDistanceP, fltDistanceQ):
+			return vc3P < vc3Q
+		return fltDistanceP > fltDistanceQ)
+	var intTopCount := maxi(1, vc3OptionArray.size() / 3)
+	var vc3PickedCell: Vector3i = vc3OptionArray[objRng.randi_range(0, intTopCount - 1)]
+	_intStart = dicCellNode[vc3PickedCell]
+	var vc3OutwardArray: Array[Vector3] = []
+	if vc3PickedCell.x == 0:
+		vc3OutwardArray.append(Vector3.LEFT)
+	if vc3PickedCell.x == vc3GridSize.x - 1:
+		vc3OutwardArray.append(Vector3.RIGHT)
+	if vc3PickedCell.z == 0:
+		vc3OutwardArray.append(Vector3.FORWARD)
+	if vc3PickedCell.z == vc3GridSize.z - 1:
+		vc3OutwardArray.append(Vector3.BACK)
+	vc3EntranceDirection = vc3OutwardArray[objRng.randi_range(0, vc3OutwardArray.size() - 1)]
 
 
-func _ring_candidates(rng: RandomNumberGenerator) -> void:
-	var s := settings
-	var cav := s.cav()
-	var gap := s.gap()
-	var base := maxi(s.ring_base_count, 3)
-	var core_half := cav * 0.5 * Vector3(s.core_scale, maxf(1.0, s.core_scale * 0.6), s.core_scale)
-	_nodes.append({"center": Vector3.ZERO, "half": core_half, "yaw": 0.0, "cell": Vector3i.ZERO})
-	_core = 0
-	var slot := cav.x + gap * 0.5
-	var r1 := maxf(maxf(core_half.x, core_half.z) * 1.42 + gap * 0.7 + cav.z * 0.5, base * slot / TAU)
-	var ring_first: Array[int] = []
-	var ring_count: Array[int] = []
-	for k in range(1, s.rings + 1):
-		var n := base * k
-		var radius := maxf(r1 + (k - 1) * (cav.z + gap), n * slot / TAU)
-		ring_first.append(_nodes.size())
-		ring_count.append(n)
-		for j in n:
-			var ang := TAU * float(j) / float(n)
-			var dir := Vector3(sin(ang), 0.0, cos(ang))
-			var shrink := Vector3(1.0 - s.size_variation * rng.randf(),
-					1.0 - s.size_variation * rng.randf(), 1.0 - s.size_variation * rng.randf())
-			var y := rng.randf_range(-1.0, 1.0) * s.ring_height_jitter * s.master_scale
-			_nodes.append({"center": dir * radius + Vector3(0.0, y, 0.0), "half": cav * 0.5 * shrink,
-					"yaw": ang, "cell": Vector3i(k, 0, j), "dir": dir})
-	for k in s.rings:
-		var n: int = ring_count[k]
-		var first: int = ring_first[k]
-		for j in n:
-			var me := first + j
-			if n > 2:
-				var nxt := first + (j + 1) % n
-				_cand.append({"i": me, "j": nxt, "w": 1.0, "aim_i": _nodes[nxt].center,
-						"aim_j": _nodes[me].center, "ci": Vector3i.ZERO, "cj": Vector3i.ZERO})
-			var inner := 0
-			var w := 0.45
-			if k > 0:
-				var n_in: int = ring_count[k - 1]
-				inner = ring_first[k - 1] + posmod(int(round(float(j) / float(n) * float(n_in))), n_in)
-				w = 0.8
-			_cand.append({"i": me, "j": inner, "w": w, "aim_i": _nodes[inner].center,
-					"aim_j": _nodes[me].center, "ci": Vector3i.ZERO, "cj": Vector3i.ZERO})
+func _ring_candidates(objRng: RandomNumberGenerator) -> void:
+	var objConfig := objSettings
+	var vc3Cavern := objConfig.cav()
+	var fltGap := objConfig.gap()
+	var intBaseCount := maxi(objConfig.intRingBaseCount, 3)
+	var vc3CoreHalf := vc3Cavern * 0.5 * Vector3(objConfig.fltCoreScale, maxf(1.0, objConfig.fltCoreScale * 0.6), objConfig.fltCoreScale)
+	_dicNodeArray.append({"center": Vector3.ZERO, "half": vc3CoreHalf, "yaw": 0.0, "cell": Vector3i.ZERO})
+	_intCore = 0
+	var fltSlotWidth := vc3Cavern.x + fltGap * 0.5
+	var fltFirstRadius := maxf(maxf(vc3CoreHalf.x, vc3CoreHalf.z) * 1.42 + fltGap * 0.7 + vc3Cavern.z * 0.5, intBaseCount * fltSlotWidth / TAU)
+	var intRingFirstArray: Array[int] = []
+	var intRingCountArray: Array[int] = []
+	for intRing in range(1, objConfig.intRingCount + 1):
+		var intCount := intBaseCount * intRing
+		var fltRadius := maxf(fltFirstRadius + (intRing - 1) * (vc3Cavern.z + fltGap), intCount * fltSlotWidth / TAU)
+		intRingFirstArray.append(_dicNodeArray.size())
+		intRingCountArray.append(intCount)
+		for intSlot in intCount:
+			var fltAngle := TAU * float(intSlot) / float(intCount)
+			var vc3Direction := Vector3(sin(fltAngle), 0.0, cos(fltAngle))
+			var vc3Shrink := Vector3(1.0 - objConfig.fltSizeVariation * objRng.randf(),
+					1.0 - objConfig.fltSizeVariation * objRng.randf(), 1.0 - objConfig.fltSizeVariation * objRng.randf())
+			var fltY := objRng.randf_range(-1.0, 1.0) * objConfig.fltRingHeightJitter * objConfig.fltMasterScale
+			_dicNodeArray.append({"center": vc3Direction * fltRadius + Vector3(0.0, fltY, 0.0), "half": vc3Cavern * 0.5 * vc3Shrink,
+					"yaw": fltAngle, "cell": Vector3i(intRing, 0, intSlot), "dir": vc3Direction})
+	for intRing in objConfig.intRingCount:
+		var intCount: int = intRingCountArray[intRing]
+		var intFirstNode: int = intRingFirstArray[intRing]
+		for intSlot in intCount:
+			var intNode := intFirstNode + intSlot
+			if intCount > 2:
+				var intNextNode := intFirstNode + (intSlot + 1) % intCount
+				_dicCandidateArray.append({"i": intNode, "j": intNextNode, "w": 1.0, "aim_i": _dicNodeArray[intNextNode].center,
+						"aim_j": _dicNodeArray[intNode].center, "ci": Vector3i.ZERO, "cj": Vector3i.ZERO})
+			var intInnerNode := 0
+			var fltWeight := 0.45
+			if intRing > 0:
+				var intInnerCount: int = intRingCountArray[intRing - 1]
+				intInnerNode = intRingFirstArray[intRing - 1] + posmod(int(round(float(intSlot) / float(intCount) * float(intInnerCount))), intInnerCount)
+				fltWeight = 0.8
+			_dicCandidateArray.append({"i": intNode, "j": intInnerNode, "w": fltWeight, "aim_i": _dicNodeArray[intInnerNode].center,
+					"aim_j": _dicNodeArray[intNode].center, "ci": Vector3i.ZERO, "cj": Vector3i.ZERO})
 	# Entrance: an outer-ring cavern that faces straight out along X or Z.
-	var outer_first: int = ring_first[s.rings - 1]
-	var options: Array[int] = []
-	for j in ring_count[s.rings - 1]:
-		var d: Vector3 = _nodes[outer_first + j].dir
-		if absf(d.x) > 0.9995 or absf(d.z) > 0.9995:
-			options.append(outer_first + j)
-	if options.is_empty():
-		options.append(outer_first)
-	_start = options[rng.randi_range(0, options.size() - 1)]
-	var sd: Vector3 = _nodes[_start].dir
-	entrance_dir = Vector3(round(sd.x), 0.0, round(sd.z)).normalized()
+	var intOuterFirst: int = intRingFirstArray[objConfig.intRingCount - 1]
+	var intOptionArray: Array[int] = []
+	for intSlot in intRingCountArray[objConfig.intRingCount - 1]:
+		var vc3Outward: Vector3 = _dicNodeArray[intOuterFirst + intSlot].dir
+		if absf(vc3Outward.x) > 0.9995 or absf(vc3Outward.z) > 0.9995:
+			intOptionArray.append(intOuterFirst + intSlot)
+	if intOptionArray.is_empty():
+		intOptionArray.append(intOuterFirst)
+	_intStart = intOptionArray[objRng.randi_range(0, intOptionArray.size() - 1)]
+	var vc3StartOutward: Vector3 = _dicNodeArray[_intStart].dir
+	vc3EntranceDirection = Vector3(round(vc3StartOutward.x), 0.0, round(vc3StartOutward.z)).normalized()
 
 
 ## Growing-tree maze over the candidate graph, then prune, add loops and turn
 ## some two-exit caverns into bare tubes.
-func _carve(rng: RandomNumberGenerator) -> Array:
-	var s := settings
-	var n := _nodes.size()
-	var adj: Array = []
-	for i in n:
-		adj.append([])
-	for ci in _cand.size():
-		adj[_cand[ci].i].append(ci)
-		adj[_cand[ci].j].append(ci)
-	var in_tree := PackedByteArray()
-	in_tree.resize(n)
-	var used: Dictionary = {}
-	var active: Array[int] = [_start]
-	in_tree[_start] = 1
-	while not active.is_empty():
-		var idx := active.size() - 1
-		if rng.randf() < s.branchiness:
-			idx = rng.randi_range(0, active.size() - 1)
-		var node: int = active[idx]
-		var options: Array[int] = []
-		var total := 0.0
-		for ci in adj[node]:
-			var c: Dictionary = _cand[ci]
-			var o: int = c.j if c.i == node else c.i
-			if in_tree[o] == 0:
-				options.append(ci)
-				total += c.w
-		if options.is_empty():
-			active.remove_at(idx)
+func _carve(objRng: RandomNumberGenerator) -> Array:
+	var objConfig := objSettings
+	var intNodeCount := _dicNodeArray.size()
+	var intAdjacentArray: Array = []
+	for intIndex in intNodeCount:
+		intAdjacentArray.append([])
+	for intCandidate in _dicCandidateArray.size():
+		intAdjacentArray[_dicCandidateArray[intCandidate].i].append(intCandidate)
+		intAdjacentArray[_dicCandidateArray[intCandidate].j].append(intCandidate)
+	var intInTreeArray := PackedByteArray()
+	intInTreeArray.resize(intNodeCount)
+	var dicUsedCandidates: Dictionary = {}
+	var intActiveArray: Array[int] = [_intStart]
+	intInTreeArray[_intStart] = 1
+	while not intActiveArray.is_empty():
+		var intActiveIndex := intActiveArray.size() - 1
+		if objRng.randf() < objConfig.fltBranchiness:
+			intActiveIndex = objRng.randi_range(0, intActiveArray.size() - 1)
+		var intNode: int = intActiveArray[intActiveIndex]
+		var intOptionArray: Array[int] = []
+		var fltTotal := 0.0
+		for intCandidate in intAdjacentArray[intNode]:
+			var dicCandidate: Dictionary = _dicCandidateArray[intCandidate]
+			var intOtherNode: int = dicCandidate.j if dicCandidate.i == intNode else dicCandidate.i
+			if intInTreeArray[intOtherNode] == 0:
+				intOptionArray.append(intCandidate)
+				fltTotal += dicCandidate.w
+		if intOptionArray.is_empty():
+			intActiveArray.remove_at(intActiveIndex)
 			continue
-		var pick := rng.randf() * total
-		var chosen: int = options[options.size() - 1]
-		for ci in options:
-			pick -= _cand[ci].w
-			if pick <= 0.0:
-				chosen = ci
+		var fltPickWeight := objRng.randf() * fltTotal
+		var intChosen: int = intOptionArray[intOptionArray.size() - 1]
+		for intCandidate in intOptionArray:
+			fltPickWeight -= _dicCandidateArray[intCandidate].w
+			if fltPickWeight <= 0.0:
+				intChosen = intCandidate
 				break
-		used[chosen] = true
-		var c2: Dictionary = _cand[chosen]
-		var o2: int = c2.j if c2.i == node else c2.i
-		in_tree[o2] = 1
-		active.append(o2)
+		dicUsedCandidates[intChosen] = true
+		var dicChosenCandidate: Dictionary = _dicCandidateArray[intChosen]
+		var intChosenNode: int = dicChosenCandidate.j if dicChosenCandidate.i == intNode else dicChosenCandidate.i
+		intInTreeArray[intChosenNode] = 1
+		intActiveArray.append(intChosenNode)
 	# Prune dead-end leaves until the fill target is met. Never disconnects.
-	var deg := PackedInt32Array()
-	deg.resize(n)
-	var alive := PackedByteArray()
-	alive.resize(n)
-	alive.fill(1)
-	for ci in used:
-		deg[_cand[ci].i] += 1
-		deg[_cand[ci].j] += 1
-	var count := n
-	var target := maxi(2, int(round(s.fill * n)))
-	while count > target:
-		var leaves: Array[int] = []
-		for i in n:
-			if alive[i] == 1 and deg[i] == 1 and i != _start and i != _core:
-				leaves.append(i)
-		if leaves.is_empty():
+	var intDegreeArray := PackedInt32Array()
+	intDegreeArray.resize(intNodeCount)
+	var intAliveArray := PackedByteArray()
+	intAliveArray.resize(intNodeCount)
+	intAliveArray.fill(1)
+	for intCandidate in dicUsedCandidates:
+		intDegreeArray[_dicCandidateArray[intCandidate].i] += 1
+		intDegreeArray[_dicCandidateArray[intCandidate].j] += 1
+	var intCount := intNodeCount
+	var intTarget := maxi(2, int(round(objConfig.fltFill * intNodeCount)))
+	while intCount > intTarget:
+		var intLeafArray: Array[int] = []
+		for intIndex in intNodeCount:
+			if intAliveArray[intIndex] == 1 and intDegreeArray[intIndex] == 1 and intIndex != _intStart and intIndex != _intCore:
+				intLeafArray.append(intIndex)
+		if intLeafArray.is_empty():
 			break
-		var leaf: int = leaves[rng.randi_range(0, leaves.size() - 1)]
-		for ci in adj[leaf]:
-			if used.has(ci):
-				used.erase(ci)
-				deg[_cand[ci].i] -= 1
-				deg[_cand[ci].j] -= 1
+		var intLeaf: int = intLeafArray[objRng.randi_range(0, intLeafArray.size() - 1)]
+		for intCandidate in intAdjacentArray[intLeaf]:
+			if dicUsedCandidates.has(intCandidate):
+				dicUsedCandidates.erase(intCandidate)
+				intDegreeArray[_dicCandidateArray[intCandidate].i] -= 1
+				intDegreeArray[_dicCandidateArray[intCandidate].j] -= 1
 				break
-		alive[leaf] = 0
-		count -= 1
+		intAliveArray[intLeaf] = 0
+		intCount -= 1
 	# Extra connections so there is more than one way round.
-	for ci in _cand.size():
-		if used.has(ci):
+	for intCandidate in _dicCandidateArray.size():
+		if dicUsedCandidates.has(intCandidate):
 			continue
-		var c: Dictionary = _cand[ci]
-		if alive[c.i] == 1 and alive[c.j] == 1 and rng.randf() < s.loop_chance:
-			used[ci] = true
-	var keys: Array = used.keys()
-	keys.sort()
-	var tl: Array = []
-	for ci in keys:
-		var c: Dictionary = _cand[ci]
-		tl.append({"a": c.i, "b": c.j, "via": [], "aim_a": c.aim_i, "aim_b": c.aim_j,
-				"cells": [c.ci, c.cj], "alive": true})
+		var dicCandidate: Dictionary = _dicCandidateArray[intCandidate]
+		if intAliveArray[dicCandidate.i] == 1 and intAliveArray[dicCandidate.j] == 1 and objRng.randf() < objConfig.fltLoopChance:
+			dicUsedCandidates[intCandidate] = true
+	var intKeyArray: Array = dicUsedCandidates.keys()
+	intKeyArray.sort()
+	var dicTempLinkArray: Array = []
+	for intCandidate in intKeyArray:
+		var dicCandidate: Dictionary = _dicCandidateArray[intCandidate]
+		dicTempLinkArray.append({"a": dicCandidate.i, "b": dicCandidate.j, "via": [], "aim_a": dicCandidate.aim_i, "aim_b": dicCandidate.aim_j,
+				"cells": [dicCandidate.ci, dicCandidate.cj], "alive": true})
 	# Passages: a two-exit cavern becomes a tube that crosses its cell.
-	var order: Array[int] = []
-	for i in n:
-		order.append(i)
-	for i in range(n - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp: int = order[i]
-		order[i] = order[j]
-		order[j] = tmp
-	for node in order:
-		if alive[node] == 0 or node == _start or node == _core:
+	var intOrderArray: Array[int] = []
+	for intIndex in intNodeCount:
+		intOrderArray.append(intIndex)
+	for intIndex in range(intNodeCount - 1, 0, -1):
+		var intSwapIndex := objRng.randi_range(0, intIndex)
+		var intSwap: int = intOrderArray[intIndex]
+		intOrderArray[intIndex] = intOrderArray[intSwapIndex]
+		intOrderArray[intSwapIndex] = intSwap
+	for intNode in intOrderArray:
+		if intAliveArray[intNode] == 0 or intNode == _intStart or intNode == _intCore:
 			continue
-		if rng.randf() >= s.passage_chance:
+		if objRng.randf() >= objConfig.fltPassageChance:
 			continue
-		var mine: Array[int] = []
-		for li in tl.size():
-			if tl[li].alive and (tl[li].a == node or tl[li].b == node):
-				mine.append(li)
-		if mine.size() != 2:
+		var intNodeLinkArray: Array[int] = []
+		for intLinkIndex in dicTempLinkArray.size():
+			if dicTempLinkArray[intLinkIndex].alive and (dicTempLinkArray[intLinkIndex].a == intNode or dicTempLinkArray[intLinkIndex].b == intNode):
+				intNodeLinkArray.append(intLinkIndex)
+		if intNodeLinkArray.size() != 2:
 			continue
-		var l1: Dictionary = tl[mine[0]]
-		var l2: Dictionary = tl[mine[1]]
-		var x: int = l1.b if l1.a == node else l1.a
-		var y: int = l2.b if l2.a == node else l2.a
-		if x == y:
+		var dicFirstLink: Dictionary = dicTempLinkArray[intNodeLinkArray[0]]
+		var dicSecondLink: Dictionary = dicTempLinkArray[intNodeLinkArray[1]]
+		var intEndX: int = dicFirstLink.b if dicFirstLink.a == intNode else dicFirstLink.a
+		var intEndY: int = dicSecondLink.b if dicSecondLink.a == intNode else dicSecondLink.a
+		if intEndX == intEndY:
 			continue
-		var via1: Array = l1.via.duplicate()
-		var cells1: Array = l1.cells.duplicate()
-		var aim_x: Vector3 = l1.aim_a
-		if l1.a == node:
-			via1.reverse()
-			cells1.reverse()
-			aim_x = l1.aim_b
-		var via2: Array = l2.via.duplicate()
-		var cells2: Array = l2.cells.duplicate()
-		var aim_y: Vector3 = l2.aim_b
-		if l2.b == node:
-			via2.reverse()
-			cells2.reverse()
-			aim_y = l2.aim_a
-		l1.alive = false
-		l2.alive = false
-		alive[node] = 0
-		tl.append({"a": x, "b": y, "via": via1 + [node] + via2, "aim_a": aim_x, "aim_b": aim_y,
-				"cells": cells1 + cells2, "alive": true})
-	var out: Array = []
-	for l in tl:
-		if l.alive:
-			out.append(l)
-	return out
+		var intFirstViaArray: Array = dicFirstLink.via.duplicate()
+		var vc3FirstCellArray: Array = dicFirstLink.cells.duplicate()
+		var vc3AimX: Vector3 = dicFirstLink.aim_a
+		if dicFirstLink.a == intNode:
+			intFirstViaArray.reverse()
+			vc3FirstCellArray.reverse()
+			vc3AimX = dicFirstLink.aim_b
+		var intSecondViaArray: Array = dicSecondLink.via.duplicate()
+		var vc3SecondCellArray: Array = dicSecondLink.cells.duplicate()
+		var vc3AimY: Vector3 = dicSecondLink.aim_b
+		if dicSecondLink.b == intNode:
+			intSecondViaArray.reverse()
+			vc3SecondCellArray.reverse()
+			vc3AimY = dicSecondLink.aim_a
+		dicFirstLink.alive = false
+		dicSecondLink.alive = false
+		intAliveArray[intNode] = 0
+		dicTempLinkArray.append({"a": intEndX, "b": intEndY, "via": intFirstViaArray + [intNode] + intSecondViaArray, "aim_a": vc3AimX, "aim_b": vc3AimY,
+				"cells": vc3FirstCellArray + vc3SecondCellArray, "alive": true})
+	var dicLinkArray: Array = []
+	for dicLink in dicTempLinkArray:
+		if dicLink.alive:
+			dicLinkArray.append(dicLink)
+	return dicLinkArray
 
 
-func _make_rooms_and_links(temp_links: Array, rng: RandomNumberGenerator) -> void:
-	var s := settings
-	var is_grid := s.layout_mode == MegaSettings.LayoutMode.GRID_DUNGEON
-	var used_nodes: Dictionary = {_start: true, _core: true}
-	for l in temp_links:
-		used_nodes[l.a] = true
-		used_nodes[l.b] = true
-	var ids: Array = used_nodes.keys()
-	ids.sort()
-	var node_room: Dictionary = {}
-	for ni in ids:
-		var nd: Dictionary = _nodes[ni]
-		var room := MegaRoomData.new()
-		room.id = rooms.size()
-		room.center = nd.center
-		room.half = nd.half
-		room.set_yaw(nd.yaw)
-		room.room_seed = mix_seed(layout_seed, 7000 + ni)
-		room.theme = mix_seed(layout_seed, 9000 + ni) % 9973
-		node_room[ni] = room.id
-		rooms.append(room)
-		if is_grid:
-			grid_map[nd.cell] = "o"
-	start_room = node_room[_start]
-	core_room = node_room[_core]
-	var wander := (s.cav() + Vector3.ONE * s.gap()) * 0.5 - Vector3.ONE * s.radius() * 2.6
-	wander = Vector3(maxf(wander.x, 0.0), maxf(wander.y, 0.0), maxf(wander.z, 0.0)) * s.wind_amount
-	for l in temp_links:
-		var link := MegaLinkData.new()
-		link.id = links.size()
-		link.a = node_room[l.a]
-		link.b = node_room[l.b]
-		link.radius = s.radius()
-		link.link_seed = mix_seed(layout_seed, 50000 + link.id)
-		link.winding = rng.randf() < s.winding_chance
-		for ni in l.via:
-			var p: Vector3 = _nodes[ni].center
-			if link.winding:
-				p += Vector3(rng.randf_range(-1, 1) * wander.x, rng.randf_range(-1, 1) * wander.y,
-						rng.randf_range(-1, 1) * wander.z)
-			link.via.append(p)
-			if is_grid:
-				grid_map[_nodes[ni].cell] = "="
-		link.set_meta("aim_a", l.aim_a)
-		link.set_meta("aim_b", l.aim_b)
-		links.append(link)
-		rooms[link.a].links.append(link.id)
-		rooms[link.b].links.append(link.id)
-		if is_grid:
-			var cells: Array = l.cells
-			for k in range(0, cells.size() - 1, 2):
-				grid_open[_pair_key(cells[k], cells[k + 1])] = true
+func _make_rooms_and_links(dicTempLinkArray: Array, objRng: RandomNumberGenerator) -> void:
+	var objConfig := objSettings
+	var bolIsGrid := objConfig.intLayoutMode == MegaSettings.LayoutMode.GRID_DUNGEON
+	var dicUsedNodes: Dictionary = {_intStart: true, _intCore: true}
+	for dicLink in dicTempLinkArray:
+		dicUsedNodes[dicLink.a] = true
+		dicUsedNodes[dicLink.b] = true
+	var intIdArray: Array = dicUsedNodes.keys()
+	intIdArray.sort()
+	var dicNodeRoom: Dictionary = {}
+	for intNode in intIdArray:
+		var dicNodeData: Dictionary = _dicNodeArray[intNode]
+		var objRoom := MegaRoomData.new()
+		objRoom.intId = objRoomArray.size()
+		objRoom.vc3Center = dicNodeData.center
+		objRoom.vc3Half = dicNodeData.half
+		objRoom.set_yaw(dicNodeData.yaw)
+		objRoom.intRoomSeed = mix_seed(intLayoutSeed, 7000 + intNode)
+		objRoom.intTheme = mix_seed(intLayoutSeed, 9000 + intNode) % 9973
+		dicNodeRoom[intNode] = objRoom.intId
+		objRoomArray.append(objRoom)
+		if bolIsGrid:
+			dicGridMap[dicNodeData.cell] = "o"
+	intStartRoom = dicNodeRoom[_intStart]
+	intCoreRoom = dicNodeRoom[_intCore]
+	var vc3Wander := (objConfig.cav() + Vector3.ONE * objConfig.gap()) * 0.5 - Vector3.ONE * objConfig.radius() * 2.6
+	vc3Wander = Vector3(maxf(vc3Wander.x, 0.0), maxf(vc3Wander.y, 0.0), maxf(vc3Wander.z, 0.0)) * objConfig.fltWindAmount
+	for dicLink in dicTempLinkArray:
+		var objLink := MegaLinkData.new()
+		objLink.intId = objLinkArray.size()
+		objLink.intRoomA = dicNodeRoom[dicLink.a]
+		objLink.intRoomB = dicNodeRoom[dicLink.b]
+		objLink.fltRadius = objConfig.radius()
+		objLink.intLinkSeed = mix_seed(intLayoutSeed, 50000 + objLink.intId)
+		objLink.bolWinding = objRng.randf() < objConfig.fltWindingChance
+		for intNode in dicLink.via:
+			var vc3Point: Vector3 = _dicNodeArray[intNode].center
+			if objLink.bolWinding:
+				vc3Point += Vector3(objRng.randf_range(-1, 1) * vc3Wander.x, objRng.randf_range(-1, 1) * vc3Wander.y,
+						objRng.randf_range(-1, 1) * vc3Wander.z)
+			objLink.vc3ViaArray.append(vc3Point)
+			if bolIsGrid:
+				dicGridMap[_dicNodeArray[intNode].cell] = "="
+		objLink.set_meta("aim_a", dicLink.aim_a)
+		objLink.set_meta("aim_b", dicLink.aim_b)
+		objLinkArray.append(objLink)
+		objRoomArray[objLink.intRoomA].intLinkArray.append(objLink.intId)
+		objRoomArray[objLink.intRoomB].intLinkArray.append(objLink.intId)
+		if bolIsGrid:
+			var vc3CellArray: Array = dicLink.cells
+			for intCellPair in range(0, vc3CellArray.size() - 1, 2):
+				dicGridOpen[_pair_key(vc3CellArray[intCellPair], vc3CellArray[intCellPair + 1])] = true
 
 
-static func _pair_key(p: Vector3i, q: Vector3i) -> String:
-	if q < p:
-		var t := p
-		p = q
-		q = t
-	return "%d,%d,%d|%d,%d,%d" % [p.x, p.y, p.z, q.x, q.y, q.z]
+static func _pair_key(vc3CellA: Vector3i, vc3CellB: Vector3i) -> String:
+	if vc3CellB < vc3CellA:
+		var vc3Swap := vc3CellA
+		vc3CellA = vc3CellB
+		vc3CellB = vc3Swap
+	return "%d,%d,%d|%d,%d,%d" % [vc3CellA.x, vc3CellA.y, vc3CellA.z, vc3CellB.x, vc3CellB.y, vc3CellB.z]
 
 
 ## Where on a cavern's walls an opening goes, given the point the tube heads to.
-func _port_for(room: MegaRoomData, link_id: int, aim: Vector3, r: float) -> Dictionary:
-	var tile := settings.tile()
-	var d := room.to_local(aim)
-	var best := 0
-	var best_v := -1.0
-	for ax in 3:
-		var q := absf(d[ax]) / room.half[ax]
-		if q > best_v:
-			best_v = q
-			best = ax
-	var sgn := 1.0 if d[best] >= 0.0 else -1.0
-	var p := d * (room.half[best] / maxf(absf(d[best]), 0.001))
-	p[best] = sgn * room.half[best]
-	var margin := r + tile * 1.6
-	for ax in 3:
-		if ax != best:
-			var lim := maxf(room.half[ax] - margin, 0.0)
-			p[ax] = clampf(p[ax], -lim, lim)
-	return {"link": link_id, "wall": best * 2 + (0 if sgn > 0.0 else 1), "local": p, "radius": r}
+func _port_for(objRoom: MegaRoomData, intLinkId: int, vc3Aim: Vector3, fltRadius: float) -> Dictionary:
+	var fltTile := objSettings.tile()
+	var vc3Offset := objRoom.to_local(vc3Aim)
+	var intBest := 0
+	var fltBestRatio := -1.0
+	for intAxis in 3:
+		var fltRatio := absf(vc3Offset[intAxis]) / objRoom.vc3Half[intAxis]
+		if fltRatio > fltBestRatio:
+			fltBestRatio = fltRatio
+			intBest = intAxis
+	var fltSign := 1.0 if vc3Offset[intBest] >= 0.0 else -1.0
+	var vc3Point := vc3Offset * (objRoom.vc3Half[intBest] / maxf(absf(vc3Offset[intBest]), 0.001))
+	vc3Point[intBest] = fltSign * objRoom.vc3Half[intBest]
+	var fltMargin := fltRadius + fltTile * 1.6
+	for intAxis in 3:
+		if intAxis != intBest:
+			var fltLimit := maxf(objRoom.vc3Half[intAxis] - fltMargin, 0.0)
+			vc3Point[intAxis] = clampf(vc3Point[intAxis], -fltLimit, fltLimit)
+	return {"link": intLinkId, "wall": intBest * 2 + (0 if fltSign > 0.0 else 1), "local": vc3Point, "radius": fltRadius}
 
 
 func _place_ports() -> void:
-	var tile := settings.tile()
-	for link in links:
-		var aim_a: Vector3 = link.get_meta("aim_a")
-		var aim_b: Vector3 = link.get_meta("aim_b")
-		if not link.via.is_empty():
+	var fltTile := objSettings.tile()
+	for objLink in objLinkArray:
+		var vc3AimA: Vector3 = objLink.get_meta("aim_a")
+		var vc3AimB: Vector3 = objLink.get_meta("aim_b")
+		if not objLink.vc3ViaArray.is_empty():
 			# The first / last empty cell centre is already what the aims point at
 			# in the grid; in the ring maze aim at the passage itself.
-			if settings.layout_mode == MegaSettings.LayoutMode.RING_MAZE:
-				aim_a = link.via[0]
-				aim_b = link.via[link.via.size() - 1]
-		rooms[link.a].ports.append(_port_for(rooms[link.a], link.id, aim_a, link.radius))
-		rooms[link.b].ports.append(_port_for(rooms[link.b], link.id, aim_b, link.radius))
+			if objSettings.intLayoutMode == MegaSettings.LayoutMode.RING_MAZE:
+				vc3AimA = objLink.vc3ViaArray[0]
+				vc3AimB = objLink.vc3ViaArray[objLink.vc3ViaArray.size() - 1]
+		objRoomArray[objLink.intRoomA].dicPortArray.append(_port_for(objRoomArray[objLink.intRoomA], objLink.intId, vc3AimA, objLink.fltRadius))
+		objRoomArray[objLink.intRoomB].dicPortArray.append(_port_for(objRoomArray[objLink.intRoomB], objLink.intId, vc3AimB, objLink.fltRadius))
 	# Keep openings on the same wall apart.
-	for room in rooms:
-		_separate_ports(room, tile)
-	for room in rooms:
-		for port in room.ports:
-			var link: MegaLinkData = links[port.link]
-			var axis: int = port.wall >> 1
-			var n := Vector3.ZERO
-			n[axis] = 1.0 if (port.wall & 1) == 0 else -1.0
-			var world := room.to_world(port.local)
-			var normal := (room.basis * n).normalized()
-			if link.a == room.id:
-				link.port_a = world
-				link.normal_a = normal
+	for objRoom in objRoomArray:
+		_separate_ports(objRoom, fltTile)
+	for objRoom in objRoomArray:
+		for dicPort in objRoom.dicPortArray:
+			var objLink: MegaLinkData = objLinkArray[dicPort.link]
+			var intAxis: int = dicPort.wall >> 1
+			var vc3LocalNormal := Vector3.ZERO
+			vc3LocalNormal[intAxis] = 1.0 if (dicPort.wall & 1) == 0 else -1.0
+			var vc3World := objRoom.to_world(dicPort.local)
+			var vc3Normal := (objRoom.trnBasis * vc3LocalNormal).normalized()
+			if objLink.intRoomA == objRoom.intId:
+				objLink.vc3PortA = vc3World
+				objLink.vc3NormalA = vc3Normal
 			else:
-				link.port_b = world
-				link.normal_b = normal
+				objLink.vc3PortB = vc3World
+				objLink.vc3NormalB = vc3Normal
 
 
-func _separate_ports(room: MegaRoomData, tile: float) -> void:
-	for wall in 6:
-		var mine: Array = []
-		for port in room.ports:
-			if port.wall == wall:
-				mine.append(port)
-		if mine.size() < 2:
+func _separate_ports(objRoom: MegaRoomData, fltTile: float) -> void:
+	for intWall in 6:
+		var dicWallPortArray: Array = []
+		for dicPort in objRoom.dicPortArray:
+			if dicPort.wall == intWall:
+				dicWallPortArray.append(dicPort)
+		if dicWallPortArray.size() < 2:
 			continue
-		var axis: int = wall >> 1
-		for iteration in 8:
-			var moved := false
-			for i in mine.size():
-				for j in range(i + 1, mine.size()):
-					var pi: Vector3 = mine[i].local
-					var pj: Vector3 = mine[j].local
-					var need: float = mine[i].radius + mine[j].radius + tile * 3.0
-					var delta := pj - pi
-					delta[axis] = 0.0
-					var dist := delta.length()
-					if dist >= need:
+		var intAxis: int = intWall >> 1
+		for intIteration in 8:
+			var bolMoved := false
+			for intIndex in dicWallPortArray.size():
+				for intOther in range(intIndex + 1, dicWallPortArray.size()):
+					var vc3FirstPort: Vector3 = dicWallPortArray[intIndex].local
+					var vc3SecondPort: Vector3 = dicWallPortArray[intOther].local
+					var fltNeeded: float = dicWallPortArray[intIndex].radius + dicWallPortArray[intOther].radius + fltTile * 3.0
+					var vc3Delta := vc3SecondPort - vc3FirstPort
+					vc3Delta[intAxis] = 0.0
+					var fltDistance := vc3Delta.length()
+					if fltDistance >= fltNeeded:
 						continue
-					if dist < 0.01:
-						delta = Vector3.ZERO
-						delta[(axis + 1) % 3] = 1.0
-						dist = 1.0
-					var push := delta / dist * (need - dist) * 0.5
-					mine[i].local = pi - push
-					mine[j].local = pj + push
-					moved = true
-			for port in mine:
-				var margin: float = port.radius + tile * 1.6
-				var p: Vector3 = port.local
-				for ax in 3:
-					if ax != axis:
-						var lim := maxf(room.half[ax] - margin, 0.0)
-						p[ax] = clampf(p[ax], -lim, lim)
-				port.local = p
-			if not moved:
+					if fltDistance < 0.01:
+						vc3Delta = Vector3.ZERO
+						vc3Delta[(intAxis + 1) % 3] = 1.0
+						fltDistance = 1.0
+					var vc3Push := vc3Delta / fltDistance * (fltNeeded - fltDistance) * 0.5
+					dicWallPortArray[intIndex].local = vc3FirstPort - vc3Push
+					dicWallPortArray[intOther].local = vc3SecondPort + vc3Push
+					bolMoved = true
+			for dicPort in dicWallPortArray:
+				var fltMargin: float = dicPort.radius + fltTile * 1.6
+				var vc3Point: Vector3 = dicPort.local
+				for intOtherAxis in 3:
+					if intOtherAxis != intAxis:
+						var fltLimit := maxf(objRoom.vc3Half[intOtherAxis] - fltMargin, 0.0)
+						vc3Point[intOtherAxis] = clampf(vc3Point[intOtherAxis], -fltLimit, fltLimit)
+				dicPort.local = vc3Point
+			if not bolMoved:
 				break
 
 
-func _build_path(link: MegaLinkData, rng: RandomNumberGenerator) -> void:
-	var r := link.radius
-	var pa := link.port_a
-	var pb := link.port_b
-	var direct := pb - pa
-	var dist := direct.length()
-	var seg := maxf(r * settings.tube_segment, 1.0)
-	var dn := direct / maxf(dist, 0.001)
-	var aligned := link.via.is_empty() and link.normal_a.dot(dn) > 0.9995 and link.normal_b.dot(-dn) > 0.9995
-	var stub := minf(r * 1.6, dist * 0.3)
-	var sa := pa + link.normal_a * stub
-	var sb := pb + link.normal_b * stub
-	var ctrl: Array[Vector3] = [pa, sa]
-	if link.via.is_empty():
-		var span := sb - sa
-		var span_len := span.length()
-		if link.winding and span_len > r * 5.0:
-			var sd := span / span_len
-			var side := sd.cross(Vector3.UP)
-			if side.length() < 0.1:
-				side = sd.cross(Vector3.RIGHT)
-			side = side.normalized()
-			var up2 := side.cross(sd)
-			var amp := minf(span_len / 7.0, r * 1.6) * settings.wind_amount
-			var ang := rng.randf() * TAU
-			var off := (side * cos(ang) + up2 * sin(ang)) * amp
-			ctrl.append(sa + span * 0.33 + off)
-			ctrl.append(sa + span * 0.67 - off)
+func _build_path(objLink: MegaLinkData, objRng: RandomNumberGenerator) -> void:
+	var fltRadius := objLink.fltRadius
+	var vc3PortA := objLink.vc3PortA
+	var vc3PortB := objLink.vc3PortB
+	var vc3Direct := vc3PortB - vc3PortA
+	var fltDistance := vc3Direct.length()
+	var fltSegmentLength := maxf(fltRadius * objSettings.fltTubeSegment, 1.0)
+	var vc3DirectNormal := vc3Direct / maxf(fltDistance, 0.001)
+	var bolAligned := objLink.vc3ViaArray.is_empty() and objLink.vc3NormalA.dot(vc3DirectNormal) > 0.9995 and objLink.vc3NormalB.dot(-vc3DirectNormal) > 0.9995
+	var fltStub := minf(fltRadius * 1.6, fltDistance * 0.3)
+	var vc3StubA := vc3PortA + objLink.vc3NormalA * fltStub
+	var vc3StubB := vc3PortB + objLink.vc3NormalB * fltStub
+	var vc3ControlArray: Array[Vector3] = [vc3PortA, vc3StubA]
+	if objLink.vc3ViaArray.is_empty():
+		var vc3Span := vc3StubB - vc3StubA
+		var fltSpanLength := vc3Span.length()
+		if objLink.bolWinding and fltSpanLength > fltRadius * 5.0:
+			var vc3SpanDirection := vc3Span / fltSpanLength
+			var vc3Side := vc3SpanDirection.cross(Vector3.UP)
+			if vc3Side.length() < 0.1:
+				vc3Side = vc3SpanDirection.cross(Vector3.RIGHT)
+			vc3Side = vc3Side.normalized()
+			var vc3SideUp := vc3Side.cross(vc3SpanDirection)
+			var fltAmplitude := minf(fltSpanLength / 7.0, fltRadius * 1.6) * objSettings.fltWindAmount
+			var fltAngle := objRng.randf() * TAU
+			var vc3Offset := (vc3Side * cos(fltAngle) + vc3SideUp * sin(fltAngle)) * fltAmplitude
+			vc3ControlArray.append(vc3StubA + vc3Span * 0.33 + vc3Offset)
+			vc3ControlArray.append(vc3StubA + vc3Span * 0.67 - vc3Offset)
 		else:
-			link.winding = false
+			objLink.bolWinding = false
 	else:
-		for p in link.via:
-			ctrl.append(p)
-	ctrl.append(sb)
-	ctrl.append(pb)
-	link.straight = aligned and not link.winding
-	var dense := PackedVector3Array()
-	if link.straight:
-		dense.append(pa)
-		dense.append(pb)
+		for vc3Via in objLink.vc3ViaArray:
+			vc3ControlArray.append(vc3Via)
+	vc3ControlArray.append(vc3StubB)
+	vc3ControlArray.append(vc3PortB)
+	objLink.bolStraight = bolAligned and not objLink.bolWinding
+	var vc3DenseArray := PackedVector3Array()
+	if objLink.bolStraight:
+		vc3DenseArray.append(vc3PortA)
+		vc3DenseArray.append(vc3PortB)
 	else:
-		dense = _catmull(ctrl)
-	link.path = _resample(dense, seg)
-	link.length = 0.0
-	for i in range(link.path.size() - 1):
-		link.length += link.path[i].distance_to(link.path[i + 1])
+		vc3DenseArray = _catmull(vc3ControlArray)
+	objLink.vc3PathArray = _resample(vc3DenseArray, fltSegmentLength)
+	objLink.fltLength = 0.0
+	for intIndex in range(objLink.vc3PathArray.size() - 1):
+		objLink.fltLength += objLink.vc3PathArray[intIndex].distance_to(objLink.vc3PathArray[intIndex + 1])
 
 
-static func _catmull(ctrl: Array[Vector3]) -> PackedVector3Array:
-	var pts: Array[Vector3] = []
-	for p in ctrl:
-		if pts.is_empty() or pts[pts.size() - 1].distance_to(p) > 0.5:
-			pts.append(p)
-	var out := PackedVector3Array()
-	if pts.size() < 2:
-		out.append(ctrl[0])
-		out.append(ctrl[ctrl.size() - 1])
-		return out
-	var n := pts.size()
-	for i in range(n - 1):
-		var p1 := pts[i]
-		var p2 := pts[i + 1]
-		var p0 := pts[i - 1] if i > 0 else p1 * 2.0 - p2
-		var p3 := pts[i + 2] if i + 2 < n else p2 * 2.0 - p1
-		var t0 := 0.0
-		var t1 := t0 + sqrt(maxf(p0.distance_to(p1), 0.001))
-		var t2 := t1 + sqrt(maxf(p1.distance_to(p2), 0.001))
-		var t3 := t2 + sqrt(maxf(p2.distance_to(p3), 0.001))
-		var steps := 14
-		for k in steps:
-			var t := lerpf(t1, t2, float(k) / float(steps))
-			var a1 := p0 * ((t1 - t) / (t1 - t0)) + p1 * ((t - t0) / (t1 - t0))
-			var a2 := p1 * ((t2 - t) / (t2 - t1)) + p2 * ((t - t1) / (t2 - t1))
-			var a3 := p2 * ((t3 - t) / (t3 - t2)) + p3 * ((t - t2) / (t3 - t2))
-			var b1 := a1 * ((t2 - t) / (t2 - t0)) + a2 * ((t - t0) / (t2 - t0))
-			var b2 := a2 * ((t3 - t) / (t3 - t1)) + a3 * ((t - t1) / (t3 - t1))
-			out.append(b1 * ((t2 - t) / (t2 - t1)) + b2 * ((t - t1) / (t2 - t1)))
-	out.append(pts[n - 1])
-	return out
+static func _catmull(vc3ControlArray: Array[Vector3]) -> PackedVector3Array:
+	var vc3ControlPointArray: Array[Vector3] = []
+	for vc3Point in vc3ControlArray:
+		if vc3ControlPointArray.is_empty() or vc3ControlPointArray[vc3ControlPointArray.size() - 1].distance_to(vc3Point) > 0.5:
+			vc3ControlPointArray.append(vc3Point)
+	var vc3PointArray := PackedVector3Array()
+	if vc3ControlPointArray.size() < 2:
+		vc3PointArray.append(vc3ControlArray[0])
+		vc3PointArray.append(vc3ControlArray[vc3ControlArray.size() - 1])
+		return vc3PointArray
+	var intCount := vc3ControlPointArray.size()
+	for intIndex in range(intCount - 1):
+		var vc3Point1 := vc3ControlPointArray[intIndex]
+		var vc3Point2 := vc3ControlPointArray[intIndex + 1]
+		var vc3Point0 := vc3ControlPointArray[intIndex - 1] if intIndex > 0 else vc3Point1 * 2.0 - vc3Point2
+		var vc3Point3 := vc3ControlPointArray[intIndex + 2] if intIndex + 2 < intCount else vc3Point2 * 2.0 - vc3Point1
+		var fltKnot0 := 0.0
+		var fltKnot1 := fltKnot0 + sqrt(maxf(vc3Point0.distance_to(vc3Point1), 0.001))
+		var fltKnot2 := fltKnot1 + sqrt(maxf(vc3Point1.distance_to(vc3Point2), 0.001))
+		var fltKnot3 := fltKnot2 + sqrt(maxf(vc3Point2.distance_to(vc3Point3), 0.001))
+		var intStepCount := 14
+		for intStep in intStepCount:
+			var fltBlend := lerpf(fltKnot1, fltKnot2, float(intStep) / float(intStepCount))
+			var vc3BlendA1 := vc3Point0 * ((fltKnot1 - fltBlend) / (fltKnot1 - fltKnot0)) + vc3Point1 * ((fltBlend - fltKnot0) / (fltKnot1 - fltKnot0))
+			var vc3BlendA2 := vc3Point1 * ((fltKnot2 - fltBlend) / (fltKnot2 - fltKnot1)) + vc3Point2 * ((fltBlend - fltKnot1) / (fltKnot2 - fltKnot1))
+			var vc3BlendA3 := vc3Point2 * ((fltKnot3 - fltBlend) / (fltKnot3 - fltKnot2)) + vc3Point3 * ((fltBlend - fltKnot2) / (fltKnot3 - fltKnot2))
+			var vc3BlendB1 := vc3BlendA1 * ((fltKnot2 - fltBlend) / (fltKnot2 - fltKnot0)) + vc3BlendA2 * ((fltBlend - fltKnot0) / (fltKnot2 - fltKnot0))
+			var vc3BlendB2 := vc3BlendA2 * ((fltKnot3 - fltBlend) / (fltKnot3 - fltKnot1)) + vc3BlendA3 * ((fltBlend - fltKnot1) / (fltKnot3 - fltKnot1))
+			vc3PointArray.append(vc3BlendB1 * ((fltKnot2 - fltBlend) / (fltKnot2 - fltKnot1)) + vc3BlendB2 * ((fltBlend - fltKnot1) / (fltKnot2 - fltKnot1)))
+	vc3PointArray.append(vc3ControlPointArray[intCount - 1])
+	return vc3PointArray
 
 
-static func _resample(dense: PackedVector3Array, seg: float) -> PackedVector3Array:
-	var total := 0.0
-	for i in range(dense.size() - 1):
-		total += dense[i].distance_to(dense[i + 1])
-	var count := maxi(1, int(round(total / seg)))
-	var step := total / float(count)
-	var out := PackedVector3Array()
-	out.append(dense[0])
-	var acc := 0.0
-	var next := step
-	for i in range(dense.size() - 1):
-		var d := dense[i].distance_to(dense[i + 1])
-		while next <= acc + d + 0.0001 and out.size() < count:
-			out.append(dense[i].lerp(dense[i + 1], clampf((next - acc) / maxf(d, 0.0001), 0.0, 1.0)))
-			next += step
-		acc += d
-	out.append(dense[dense.size() - 1])
-	return out
+static func _resample(vc3DenseArray: PackedVector3Array, fltSegmentLength: float) -> PackedVector3Array:
+	var fltTotal := 0.0
+	for intIndex in range(vc3DenseArray.size() - 1):
+		fltTotal += vc3DenseArray[intIndex].distance_to(vc3DenseArray[intIndex + 1])
+	var intCount := maxi(1, int(round(fltTotal / fltSegmentLength)))
+	var fltStep := fltTotal / float(intCount)
+	var vc3PointArray := PackedVector3Array()
+	vc3PointArray.append(vc3DenseArray[0])
+	var fltTravelled := 0.0
+	var fltNextDistance := fltStep
+	for intIndex in range(vc3DenseArray.size() - 1):
+		var fltDistance := vc3DenseArray[intIndex].distance_to(vc3DenseArray[intIndex + 1])
+		while fltNextDistance <= fltTravelled + fltDistance + 0.0001 and vc3PointArray.size() < intCount:
+			vc3PointArray.append(vc3DenseArray[intIndex].lerp(vc3DenseArray[intIndex + 1], clampf((fltNextDistance - fltTravelled) / maxf(fltDistance, 0.0001), 0.0, 1.0)))
+			fltNextDistance += fltStep
+		fltTravelled += fltDistance
+	vc3PointArray.append(vc3DenseArray[vc3DenseArray.size() - 1])
+	return vc3PointArray
 
 
 func _compute_hull() -> void:
-	var box := rooms[0].world_aabb()
-	for room in rooms:
-		box = box.merge(room.world_aabb())
-	for link in links:
-		var rr := Vector3.ONE * link.radius * 1.6
-		for p in link.path:
-			box = box.merge(AABB(p - rr, rr * 2.0))
-	hull = box.grow(settings.gap() * 0.5 + settings.tile())
+	var objBox := objRoomArray[0].world_aabb()
+	for objRoom in objRoomArray:
+		objBox = objBox.merge(objRoom.world_aabb())
+	for objLink in objLinkArray:
+		var vc3TubeMargin := Vector3.ONE * objLink.fltRadius * 1.6
+		for vc3Point in objLink.vc3PathArray:
+			objBox = objBox.merge(AABB(vc3Point - vc3TubeMargin, vc3TubeMargin * 2.0))
+	objHull = objBox.grow(objSettings.gap() * 0.5 + objSettings.tile())
 
 
 func _add_entrance() -> void:
-	var room := rooms[start_room]
-	var link := MegaLinkData.new()
-	link.id = links.size()
-	link.a = -1
-	link.b = start_room
-	link.radius = settings.radius()
-	link.link_seed = mix_seed(layout_seed, 50000 + link.id)
-	var port := _port_for(room, link.id, room.center + entrance_dir * 1.0e6, link.radius)
+	var objRoom := objRoomArray[intStartRoom]
+	var objLink := MegaLinkData.new()
+	objLink.intId = objLinkArray.size()
+	objLink.intRoomA = -1
+	objLink.intRoomB = intStartRoom
+	objLink.fltRadius = objSettings.radius()
+	objLink.intLinkSeed = mix_seed(intLayoutSeed, 50000 + objLink.intId)
+	var dicPort := _port_for(objRoom, objLink.intId, objRoom.vc3Center + vc3EntranceDirection * 1.0e6, objLink.fltRadius)
 	# Do not share a wall position with an existing opening.
-	room.ports.append(port)
-	_separate_ports(room, settings.tile())
-	link.port_b = room.to_world(port.local)
-	link.normal_b = entrance_dir
+	objRoom.dicPortArray.append(dicPort)
+	_separate_ports(objRoom, objSettings.tile())
+	objLink.vc3PortB = objRoom.to_world(dicPort.local)
+	objLink.vc3NormalB = vc3EntranceDirection
 	# Distance from the opening to the hull face along the entrance direction.
-	var far := hull.position + hull.size
-	var t := 0.0
-	for ax in 3:
-		if entrance_dir[ax] > 0.5:
-			t = far[ax] - link.port_b[ax]
-		elif entrance_dir[ax] < -0.5:
-			t = link.port_b[ax] - hull.position[ax]
-	link.port_a = link.port_b + entrance_dir * (t + link.radius * 0.4)
-	link.normal_a = -entrance_dir
-	var dense := PackedVector3Array([link.port_a, link.port_b])
-	link.path = _resample(dense, maxf(link.radius * settings.tube_segment, 1.0))
-	link.length = link.port_a.distance_to(link.port_b)
-	link.straight = true
-	links.append(link)
-	room.links.append(link.id)
-	entrance_link = link.id
+	var vc3FarCorner := objHull.position + objHull.size
+	var fltHullDistance := 0.0
+	for intAxis in 3:
+		if vc3EntranceDirection[intAxis] > 0.5:
+			fltHullDistance = vc3FarCorner[intAxis] - objLink.vc3PortB[intAxis]
+		elif vc3EntranceDirection[intAxis] < -0.5:
+			fltHullDistance = objLink.vc3PortB[intAxis] - objHull.position[intAxis]
+	objLink.vc3PortA = objLink.vc3PortB + vc3EntranceDirection * (fltHullDistance + objLink.fltRadius * 0.4)
+	objLink.vc3NormalA = -vc3EntranceDirection
+	var vc3DenseArray := PackedVector3Array([objLink.vc3PortA, objLink.vc3PortB])
+	objLink.vc3PathArray = _resample(vc3DenseArray, maxf(objLink.fltRadius * objSettings.fltTubeSegment, 1.0))
+	objLink.fltLength = objLink.vc3PortA.distance_to(objLink.vc3PortB)
+	objLink.bolStraight = true
+	objLinkArray.append(objLink)
+	objRoom.intLinkArray.append(objLink.intId)
+	intEntranceLink = objLink.intId
 
 
 ## Breadth-first search from the entrance. Returns the parent link of every
 ## cavern reached (-2 = not reached, -1 = the start itself).
-func _bfs(closed: Dictionary) -> PackedInt32Array:
-	var parent := PackedInt32Array()
-	parent.resize(rooms.size())
-	parent.fill(-2)
-	parent[start_room] = -1
-	var queue: Array[int] = [start_room]
-	var head := 0
-	while head < queue.size():
-		var r: int = queue[head]
-		head += 1
-		for lid in rooms[r].links:
-			var link: MegaLinkData = links[lid]
-			if link.a < 0 or closed.has(lid):
+func _bfs(dicClosedLinks: Dictionary) -> PackedInt32Array:
+	var intParentLinkArray := PackedInt32Array()
+	intParentLinkArray.resize(objRoomArray.size())
+	intParentLinkArray.fill(-2)
+	intParentLinkArray[intStartRoom] = -1
+	var intQueueArray: Array[int] = [intStartRoom]
+	var intHead := 0
+	while intHead < intQueueArray.size():
+		var intRoom: int = intQueueArray[intHead]
+		intHead += 1
+		for intLinkId in objRoomArray[intRoom].intLinkArray:
+			var objLink: MegaLinkData = objLinkArray[intLinkId]
+			if objLink.intRoomA < 0 or dicClosedLinks.has(intLinkId):
 				continue
-			var o := link.other(r)
-			if parent[o] == -2:
-				parent[o] = lid
-				queue.append(o)
-	return parent
+			var intOtherRoom := objLink.other(intRoom)
+			if intParentLinkArray[intOtherRoom] == -2:
+				intParentLinkArray[intOtherRoom] = intLinkId
+				intQueueArray.append(intOtherRoom)
+	return intParentLinkArray
 
 
 ## Links from the entrance to the core, avoiding closed ones. Empty if cut off.
-func _route_links(closed: Dictionary) -> Array[int]:
-	var parent := _bfs(closed)
-	var out: Array[int] = []
-	if parent[core_room] == -2:
-		return out
-	var r := core_room
-	while r != start_room:
-		var lid: int = parent[r]
-		out.push_front(lid)
-		r = links[lid].other(r)
-	return out
+func _route_links(dicClosedLinks: Dictionary) -> Array[int]:
+	var intParentLinkArray := _bfs(dicClosedLinks)
+	var intLinkArray: Array[int] = []
+	if intParentLinkArray[intCoreRoom] == -2:
+		return intLinkArray
+	var intRoom := intCoreRoom
+	while intRoom != intStartRoom:
+		var intLinkId: int = intParentLinkArray[intRoom]
+		intLinkArray.push_front(intLinkId)
+		intRoom = objLinkArray[intLinkId].other(intRoom)
+	return intLinkArray
 
 
 func _compute_depths() -> void:
-	var queue: Array[int] = [start_room]
-	var seen: Dictionary = {start_room: true}
-	rooms[start_room].depth = 0
-	var head := 0
-	while head < queue.size():
-		var r: int = queue[head]
-		head += 1
-		for lid in rooms[r].links:
-			var link: MegaLinkData = links[lid]
-			if link.a < 0:
+	var intQueueArray: Array[int] = [intStartRoom]
+	var dicSeen: Dictionary = {intStartRoom: true}
+	objRoomArray[intStartRoom].intDepth = 0
+	var intHead := 0
+	while intHead < intQueueArray.size():
+		var intRoom: int = intQueueArray[intHead]
+		intHead += 1
+		for intLinkId in objRoomArray[intRoom].intLinkArray:
+			var objLink: MegaLinkData = objLinkArray[intLinkId]
+			if objLink.intRoomA < 0:
 				continue
-			var o := link.other(r)
-			if not seen.has(o):
-				seen[o] = true
-				rooms[o].depth = rooms[r].depth + 1
-				queue.append(o)
-	var route := _route_links({})
-	main_path = PackedInt32Array([start_room])
-	var cur := start_room
-	for lid in route:
-		cur = links[lid].other(cur)
-		main_path.append(cur)
+			var intOtherRoom := objLink.other(intRoom)
+			if not dicSeen.has(intOtherRoom):
+				dicSeen[intOtherRoom] = true
+				objRoomArray[intOtherRoom].intDepth = objRoomArray[intRoom].intDepth + 1
+				intQueueArray.append(intOtherRoom)
+	var intRouteArray := _route_links({})
+	intMainPathArray = PackedInt32Array([intStartRoom])
+	var intCurrentRoom := intStartRoom
+	for intLinkId in intRouteArray:
+		intCurrentRoom = objLinkArray[intLinkId].other(intCurrentRoom)
+		intMainPathArray.append(intCurrentRoom)
 
 
 ## Lock-and-key gates. Each gate is a set of tubes that together cut the
 ## entrance off from the core; its objective is always placed somewhere the
 ## player can reach with that gate (and every later gate) still shut.
-func _place_gates(rng: RandomNumberGenerator) -> void:
-	var s := settings
-	var route := _route_links({})
-	if s.gate_count <= 0 or route.size() < 2 or s.gate_types == 0:
+func _place_gates(objRng: RandomNumberGenerator) -> void:
+	var objConfig := objSettings
+	var intRouteArray := _route_links({})
+	if objConfig.intGateCount <= 0 or intRouteArray.size() < 2 or objConfig.intGateTypes == 0:
 		return
-	var taken: Dictionary = {}
-	var cuts: Array = []
-	for gi in s.gate_count:
-		var f := float(gi + 1) / float(s.gate_count + 1)
-		var idx := clampi(int(round(f * float(route.size() - 1) + rng.randf_range(-0.4, 0.4))), 1, route.size() - 1)
-		if taken.has(route[idx]):
+	var dicTakenLinks: Dictionary = {}
+	var dicCutArray: Array = []
+	for intGate in objConfig.intGateCount:
+		var fltRouteFraction := float(intGate + 1) / float(objConfig.intGateCount + 1)
+		var intRouteIndex := clampi(int(round(fltRouteFraction * float(intRouteArray.size() - 1) + objRng.randf_range(-0.4, 0.4))), 1, intRouteArray.size() - 1)
+		if dicTakenLinks.has(intRouteArray[intRouteIndex]):
 			continue
-		var cut: Dictionary = {route[idx]: true}
-		var sealed := false
-		for iteration in 16:
-			var alt := _route_links(cut)
-			if alt.is_empty():
-				sealed = true
+		var dicCut: Dictionary = {intRouteArray[intRouteIndex]: true}
+		var bolSealed := false
+		for intIteration in 16:
+			var intAlternateLinkArray := _route_links(dicCut)
+			if intAlternateLinkArray.is_empty():
+				bolSealed = true
 				break
-			var j := clampi(int(round(f * float(alt.size() - 1))), 0, alt.size() - 1)
-			cut[alt[j]] = true
-		if not sealed:
+			var intAlternateIndex := clampi(int(round(fltRouteFraction * float(intAlternateLinkArray.size() - 1))), 0, intAlternateLinkArray.size() - 1)
+			dicCut[intAlternateLinkArray[intAlternateIndex]] = true
+		if not bolSealed:
 			continue
-		for lid in cut.keys():
-			var trial := cut.duplicate()
-			trial.erase(lid)
-			if not trial.is_empty() and _route_links(trial).is_empty():
-				cut = trial
-		var clash := false
-		for lid in cut:
-			if taken.has(lid):
-				clash = true
-		if clash:
+		for intLinkId in dicCut.keys():
+			var dicTrial := dicCut.duplicate()
+			dicTrial.erase(intLinkId)
+			if not dicTrial.is_empty() and _route_links(dicTrial).is_empty():
+				dicCut = dicTrial
+		var bolClash := false
+		for intLinkId in dicCut:
+			if dicTakenLinks.has(intLinkId):
+				bolClash = true
+		if bolClash:
 			continue
-		for lid in cut:
-			taken[lid] = true
-		cuts.append(cut)
-	var types: Array[int] = []
-	for t in [MegaSettings.GATE_KEY_ITEMS, MegaSettings.GATE_KILL_COUNT, MegaSettings.GATE_DESTROY_SUPPORT]:
-		if (s.gate_types & t) != 0:
-			types.append(t)
-	var prev_reach := PackedInt32Array()
-	var key_rooms: Dictionary = {}
-	for gi in cuts.size():
-		var closed: Dictionary = {}
-		for k in range(gi, cuts.size()):
-			for lid in cuts[k]:
-				closed[lid] = true
-		var reach := _bfs(closed)
-		var best := -1
-		var best_score := -INF
-		for room in rooms:
-			if reach[room.id] == -2 or key_rooms.has(room.id):
+		for intLinkId in dicCut:
+			dicTakenLinks[intLinkId] = true
+		dicCutArray.append(dicCut)
+	var intTypeArray: Array[int] = []
+	for intType in [MegaSettings.GATE_KEY_ITEMS, MegaSettings.GATE_KILL_COUNT, MegaSettings.GATE_DESTROY_SUPPORT]:
+		if (objConfig.intGateTypes & intType) != 0:
+			intTypeArray.append(intType)
+	var intPreviousReachArray := PackedInt32Array()
+	var dicKeyRooms: Dictionary = {}
+	for intGate in dicCutArray.size():
+		var dicClosedLinks: Dictionary = {}
+		for intLaterGate in range(intGate, dicCutArray.size()):
+			for intLinkId in dicCutArray[intLaterGate]:
+				dicClosedLinks[intLinkId] = true
+		var intReachArray := _bfs(dicClosedLinks)
+		var intBest := -1
+		var fltBestScore := -INF
+		for objRoom in objRoomArray:
+			if intReachArray[objRoom.intId] == -2 or dicKeyRooms.has(objRoom.intId):
 				continue
-			var score := float(room.depth) + rng.randf() * 1.5
-			if room.id == start_room:
-				score -= 100.0
-			if room.id == core_room:
-				score -= 50.0
-			if not prev_reach.is_empty() and prev_reach[room.id] == -2:
-				score += 20.0  # new ground since the previous gate
-			if room.links.size() == 1:
-				score += 6.0   # dead ends make good objective rooms
-			if score > best_score:
-				best_score = score
-				best = room.id
-		if best < 0:
-			best = start_room
-		key_rooms[best] = true
-		var gate_type: int = types[rng.randi_range(0, types.size() - 1)]
-		var required := 1
-		if gate_type == MegaSettings.GATE_KEY_ITEMS:
-			required = s.key_items_per_gate
-		elif gate_type == MegaSettings.GATE_KILL_COUNT:
-			required = rng.randi_range(mini(s.kills_required.x, s.kills_required.y),
-					maxi(s.kills_required.x, s.kills_required.y))
-		var gate_id := gates.size()
-		var gate_links := PackedInt32Array()
-		for lid in cuts[gi]:
-			gate_links.append(lid)
-			var link: MegaLinkData = links[lid]
-			link.gate_id = gate_id
-			if reach[link.a] != -2 and reach[link.b] == -2:
-				link.gate_near_a = true
-			elif reach[link.b] != -2 and reach[link.a] == -2:
-				link.gate_near_a = false
+			var fltScore := float(objRoom.intDepth) + objRng.randf() * 1.5
+			if objRoom.intId == intStartRoom:
+				fltScore -= 100.0
+			if objRoom.intId == intCoreRoom:
+				fltScore -= 50.0
+			if not intPreviousReachArray.is_empty() and intPreviousReachArray[objRoom.intId] == -2:
+				fltScore += 20.0  # new ground since the previous gate
+			if objRoom.intLinkArray.size() == 1:
+				fltScore += 6.0   # dead ends make good objective rooms
+			if fltScore > fltBestScore:
+				fltBestScore = fltScore
+				intBest = objRoom.intId
+		if intBest < 0:
+			intBest = intStartRoom
+		dicKeyRooms[intBest] = true
+		var intGateType: int = intTypeArray[objRng.randi_range(0, intTypeArray.size() - 1)]
+		var intRequired := 1
+		if intGateType == MegaSettings.GATE_KEY_ITEMS:
+			intRequired = objConfig.intKeyItemsPerGate
+		elif intGateType == MegaSettings.GATE_KILL_COUNT:
+			intRequired = objRng.randi_range(mini(objConfig.vc2KillsRequired.x, objConfig.vc2KillsRequired.y),
+					maxi(objConfig.vc2KillsRequired.x, objConfig.vc2KillsRequired.y))
+		var intGateId := dicGateArray.size()
+		var intGateLinkArray := PackedInt32Array()
+		for intLinkId in dicCutArray[intGate]:
+			intGateLinkArray.append(intLinkId)
+			var objLink: MegaLinkData = objLinkArray[intLinkId]
+			objLink.intGateId = intGateId
+			if intReachArray[objLink.intRoomA] != -2 and intReachArray[objLink.intRoomB] == -2:
+				objLink.bolGateNearA = true
+			elif intReachArray[objLink.intRoomB] != -2 and intReachArray[objLink.intRoomA] == -2:
+				objLink.bolGateNearA = false
 			else:
-				link.gate_near_a = rooms[link.a].depth <= rooms[link.b].depth
-		gate_links.sort()
-		gates.append({"id": gate_id, "links": gate_links, "type": gate_type, "key_room": best,
-				"required": required})
-		rooms[best].objective_gate = gate_id
-		rooms[best].objective_type = gate_type
-		rooms[best].objective_count = required
-		prev_reach = reach
+				objLink.bolGateNearA = objRoomArray[objLink.intRoomA].intDepth <= objRoomArray[objLink.intRoomB].intDepth
+		intGateLinkArray.sort()
+		dicGateArray.append({"id": intGateId, "links": intGateLinkArray, "type": intGateType, "key_room": intBest,
+				"required": intRequired})
+		objRoomArray[intBest].intObjectiveGate = intGateId
+		objRoomArray[intBest].intObjectiveType = intGateType
+		objRoomArray[intBest].intObjectiveCount = intRequired
+		intPreviousReachArray = intReachArray
 
 
-func _assign_kinds(rng: RandomNumberGenerator) -> void:
-	for room in rooms:
-		var real_links := 0
-		for lid in room.links:
-			if links[lid].a >= 0:
-				real_links += 1
-		if room.id == start_room:
-			room.kind = MegaRoomData.Kind.START
-		elif room.id == core_room:
-			room.kind = MegaRoomData.Kind.CORE
-		elif real_links <= 1:
-			room.kind = MegaRoomData.Kind.DEAD_END
-		elif rng.randf() < settings.poi_chance:
-			room.kind = MegaRoomData.Kind.POI
+func _assign_kinds(objRng: RandomNumberGenerator) -> void:
+	for objRoom in objRoomArray:
+		var intRealLinkCount := 0
+		for intLinkId in objRoom.intLinkArray:
+			if objLinkArray[intLinkId].intRoomA >= 0:
+				intRealLinkCount += 1
+		if objRoom.intId == intStartRoom:
+			objRoom.intKind = MegaRoomData.Kind.START
+		elif objRoom.intId == intCoreRoom:
+			objRoom.intKind = MegaRoomData.Kind.CORE
+		elif intRealLinkCount <= 1:
+			objRoom.intKind = MegaRoomData.Kind.DEAD_END
+		elif objRng.randf() < objSettings.fltPoiChance:
+			objRoom.intKind = MegaRoomData.Kind.POI
 		else:
-			room.kind = MegaRoomData.Kind.CAVERN
-	if settings.layout_mode == MegaSettings.LayoutMode.GRID_DUNGEON:
+			objRoom.intKind = MegaRoomData.Kind.CAVERN
+	if objSettings.intLayoutMode == MegaSettings.LayoutMode.GRID_DUNGEON:
 		# Map characters. The core covers several cells; mark them all.
-		var g := settings.grid_size
-		var pitch := settings.cav() + Vector3.ONE * settings.gap()
-		for x in g.x:
-			for y in g.y:
-				for z in g.z:
-					var c := Vector3i(x, y, z)
-					var p := _cell_center(c, g, pitch)
-					for room in rooms:
-						if room.contains(p, 1.0):
-							grid_map[c] = _room_char(room)
+		var vc3GridSize := objSettings.vc3GridSize
+		var vc3Pitch := objSettings.cav() + Vector3.ONE * objSettings.gap()
+		for intX in vc3GridSize.x:
+			for intY in vc3GridSize.y:
+				for intZ in vc3GridSize.z:
+					var vc3Cell := Vector3i(intX, intY, intZ)
+					var vc3Point := _cell_center(vc3Cell, vc3GridSize, vc3Pitch)
+					for objRoom in objRoomArray:
+						if objRoom.contains(vc3Point, 1.0):
+							dicGridMap[vc3Cell] = _room_char(objRoom)
 							break
 
 
-func _room_char(room: MegaRoomData) -> String:
-	if room.objective_gate >= 0:
+func _room_char(objRoom: MegaRoomData) -> String:
+	if objRoom.intObjectiveGate >= 0:
 		return "K"
-	match room.kind:
+	match objRoom.intKind:
 		MegaRoomData.Kind.START:
 			return "S"
 		MegaRoomData.Kind.CORE:
@@ -865,132 +865,132 @@ func _room_char(room: MegaRoomData) -> String:
 # -------------------------------------------------------------- queries ----
 
 ## Cavern containing a world position, or -1.
-func room_at(world: Vector3, margin: float = 0.0, hint: int = -1) -> int:
-	if hint >= 0 and hint < rooms.size() and rooms[hint].contains(world, margin):
-		return hint
-	for room in rooms:
-		if room.contains(world, margin):
-			return room.id
+func room_at(vc3World: Vector3, fltMargin: float = 0.0, intHint: int = -1) -> int:
+	if intHint >= 0 and intHint < objRoomArray.size() and objRoomArray[intHint].contains(vc3World, fltMargin):
+		return intHint
+	for objRoom in objRoomArray:
+		if objRoom.contains(vc3World, fltMargin):
+			return objRoom.intId
 	return -1
 
 
 ## Tube whose centre line is nearest to a world position (within its radius x 1.6), or -1.
-func link_at(world: Vector3) -> int:
-	var best := -1
-	var best_d := INF
-	for link in links:
-		var d := link.distance_to(world)
-		if d < link.radius * 1.6 and d < best_d:
-			best_d = d
-			best = link.id
-	return best
+func link_at(vc3World: Vector3) -> int:
+	var intBest := -1
+	var fltBestDistance := INF
+	for objLink in objLinkArray:
+		var fltDistance := objLink.distance_to(vc3World)
+		if fltDistance < objLink.fltRadius * 1.6 and fltDistance < fltBestDistance:
+			fltBestDistance = fltDistance
+			intBest = objLink.intId
+	return intBest
 
 
-func is_gate_link_closed(link_id: int, open_gates: Dictionary) -> bool:
-	var g: int = links[link_id].gate_id
-	return g >= 0 and not open_gates.get(g, false)
+func is_gate_link_closed(intLinkId: int, dicOpenGates: Dictionary) -> bool:
+	var intGateId: int = objLinkArray[intLinkId].intGateId
+	return intGateId >= 0 and not dicOpenGates.get(intGateId, false)
 
 
-## Caverns within `hops` tubes of the given ones. Does not look past shut gates.
-func rooms_within(from_rooms: Array, hops: int, open_gates: Dictionary) -> Dictionary:
-	var dist: Dictionary = {}
-	var queue: Array[int] = []
-	for r in from_rooms:
-		if r >= 0 and not dist.has(r):
-			dist[r] = 0
-			queue.append(r)
-	var head := 0
-	while head < queue.size():
-		var r: int = queue[head]
-		head += 1
-		if dist[r] >= hops:
+## Caverns within `intHops` tubes of the given ones. Does not look past shut gates.
+func rooms_within(intFromRoomArray: Array, intHops: int, dicOpenGates: Dictionary) -> Dictionary:
+	var dicRoomDistance: Dictionary = {}
+	var intQueueArray: Array[int] = []
+	for intRoom in intFromRoomArray:
+		if intRoom >= 0 and not dicRoomDistance.has(intRoom):
+			dicRoomDistance[intRoom] = 0
+			intQueueArray.append(intRoom)
+	var intHead := 0
+	while intHead < intQueueArray.size():
+		var intRoom: int = intQueueArray[intHead]
+		intHead += 1
+		if dicRoomDistance[intRoom] >= intHops:
 			continue
-		for lid in rooms[r].links:
-			var link: MegaLinkData = links[lid]
-			if link.a < 0 or is_gate_link_closed(lid, open_gates):
+		for intLinkId in objRoomArray[intRoom].intLinkArray:
+			var objLink: MegaLinkData = objLinkArray[intLinkId]
+			if objLink.intRoomA < 0 or is_gate_link_closed(intLinkId, dicOpenGates):
 				continue
-			var o := link.other(r)
-			if not dist.has(o):
-				dist[o] = dist[r] + 1
-				queue.append(o)
-	return dist
+			var intOtherRoom := objLink.other(intRoom)
+			if not dicRoomDistance.has(intOtherRoom):
+				dicRoomDistance[intOtherRoom] = dicRoomDistance[intRoom] + 1
+				intQueueArray.append(intOtherRoom)
+	return dicRoomDistance
 
 
 ## Builds an AStar3D over cavern centres and tube centre lines, for AI ships.
 ## Point ids: cavern id, or ROUTE_LINK_BASE + link * ROUTE_LINK_STRIDE + index.
 func build_astar() -> AStar3D:
-	var astar := AStar3D.new()
-	for room in rooms:
-		astar.add_point(room.id, room.center)
-	for link in links:
-		var prev := -1
-		var n := link.path.size()
-		var i := 0
-		while i < n:
-			var pid := ROUTE_LINK_BASE + link.id * ROUTE_LINK_STRIDE + i
-			astar.add_point(pid, link.path[i])
-			if prev >= 0:
-				astar.connect_points(prev, pid)
-			prev = pid
-			if i == n - 1:
+	var objAstar := AStar3D.new()
+	for objRoom in objRoomArray:
+		objAstar.add_point(objRoom.intId, objRoom.vc3Center)
+	for objLink in objLinkArray:
+		var intPreviousPoint := -1
+		var intPointCount := objLink.vc3PathArray.size()
+		var intIndex := 0
+		while intIndex < intPointCount:
+			var intPointId := ROUTE_LINK_BASE + objLink.intId * ROUTE_LINK_STRIDE + intIndex
+			objAstar.add_point(intPointId, objLink.vc3PathArray[intIndex])
+			if intPreviousPoint >= 0:
+				objAstar.connect_points(intPreviousPoint, intPointId)
+			intPreviousPoint = intPointId
+			if intIndex == intPointCount - 1:
 				break
-			i = mini(i + 2, n - 1)
-		if link.a >= 0:
-			astar.connect_points(link.a, ROUTE_LINK_BASE + link.id * ROUTE_LINK_STRIDE)
-		astar.connect_points(link.b, prev)
-	return astar
+			intIndex = mini(intIndex + 2, intPointCount - 1)
+		if objLink.intRoomA >= 0:
+			objAstar.connect_points(objLink.intRoomA, ROUTE_LINK_BASE + objLink.intId * ROUTE_LINK_STRIDE)
+		objAstar.connect_points(objLink.intRoomB, intPreviousPoint)
+	return objAstar
 
 
 ## Enables / disables the route points of a gated tube.
-func set_astar_gate(astar: AStar3D, gate_id: int, open: bool) -> void:
-	if gate_id < 0 or gate_id >= gates.size():
+func set_astar_gate(objAstar: AStar3D, intGateId: int, bolOpen: bool) -> void:
+	if intGateId < 0 or intGateId >= dicGateArray.size():
 		return
-	for lid in gates[gate_id].links:
-		var link: MegaLinkData = links[lid]
-		var n := link.path.size()
-		var i := 0
-		while i < n:
-			var pid: int = ROUTE_LINK_BASE + lid * ROUTE_LINK_STRIDE + i
-			if astar.has_point(pid):
-				astar.set_point_disabled(pid, not open)
-			if i == n - 1:
+	for intLinkId in dicGateArray[intGateId].links:
+		var objLink: MegaLinkData = objLinkArray[intLinkId]
+		var intPointCount := objLink.vc3PathArray.size()
+		var intIndex := 0
+		while intIndex < intPointCount:
+			var intPointId: int = ROUTE_LINK_BASE + intLinkId * ROUTE_LINK_STRIDE + intIndex
+			if objAstar.has_point(intPointId):
+				objAstar.set_point_disabled(intPointId, not bolOpen)
+			if intIndex == intPointCount - 1:
 				break
-			i = mini(i + 2, n - 1)
+			intIndex = mini(intIndex + 2, intPointCount - 1)
 
 
 ## A stable fingerprint of the plan, used by the tests to prove determinism.
 func fingerprint() -> int:
-	var h := rooms.size() * 31 + links.size()
-	for room in rooms:
-		h = mix_seed(h, int(room.center.x) + int(room.center.y) * 3 + int(room.center.z) * 7 + room.kind)
-	for link in links:
-		h = mix_seed(h, link.a * 131 + link.b * 17 + link.path.size() + link.gate_id)
-	return h
+	var intHash := objRoomArray.size() * 31 + objLinkArray.size()
+	for objRoom in objRoomArray:
+		intHash = mix_seed(intHash, int(objRoom.vc3Center.x) + int(objRoom.vc3Center.y) * 3 + int(objRoom.vc3Center.z) * 7 + objRoom.intKind)
+	for objLink in objLinkArray:
+		intHash = mix_seed(intHash, objLink.intRoomA * 131 + objLink.intRoomB * 17 + objLink.vc3PathArray.size() + objLink.intGateId)
+	return intHash
 
 
 ## Text map of a grid dungeon, one block per level (top level first).
 func ascii_map() -> String:
-	if settings.layout_mode != MegaSettings.LayoutMode.GRID_DUNGEON:
-		var lines := "Ring maze: %d caverns, %d tubes, %d gates\n" % [rooms.size(), links.size(), gates.size()]
-		for room in rooms:
-			lines += "  #%d %s depth %d exits %d\n" % [room.id, room.kind_name(), room.depth, room.links.size()]
-		return lines
-	var g := settings.grid_size
-	var text := "S start  C core  o cavern  ! point of interest  x dead end  K gate objective  = bare tube  . solid\n"
-	text += "^ tube up, v tube down\n"
-	for y in range(g.y - 1, -1, -1):
-		text += "Level %d\n" % y
-		for z in g.z:
-			var row := ""
-			var under := ""
-			for x in g.x:
-				var c := Vector3i(x, y, z)
-				var ch: String = grid_map.get(c, ".")
-				var up := "^" if grid_open.has(_pair_key(c, c + Vector3i(0, 1, 0))) else " "
-				var dn := "v" if grid_open.has(_pair_key(c, c + Vector3i(0, -1, 0))) else " "
-				row += up + ch + dn
-				row += "--" if grid_open.has(_pair_key(c, c + Vector3i(1, 0, 0))) else "  "
-				under += " | " if grid_open.has(_pair_key(c, c + Vector3i(0, 0, 1))) else "   "
-				under += "  "
-			text += "  " + row + "\n  " + under + "\n"
-	return text
+	if objSettings.intLayoutMode != MegaSettings.LayoutMode.GRID_DUNGEON:
+		var strLines := "Ring maze: %d caverns, %d tubes, %d gates\n" % [objRoomArray.size(), objLinkArray.size(), dicGateArray.size()]
+		for objRoom in objRoomArray:
+			strLines += "  #%d %s depth %d exits %d\n" % [objRoom.intId, objRoom.kind_name(), objRoom.intDepth, objRoom.intLinkArray.size()]
+		return strLines
+	var vc3GridSize := objSettings.vc3GridSize
+	var strText := "S start  C core  o cavern  ! point of interest  x dead end  K gate objective  = bare tube  . solid\n"
+	strText += "^ tube up, v tube down\n"
+	for intY in range(vc3GridSize.y - 1, -1, -1):
+		strText += "Level %d\n" % intY
+		for intZ in vc3GridSize.z:
+			var strRow := ""
+			var strUnder := ""
+			for intX in vc3GridSize.x:
+				var vc3Cell := Vector3i(intX, intY, intZ)
+				var strMapChar: String = dicGridMap.get(vc3Cell, ".")
+				var strUp := "^" if dicGridOpen.has(_pair_key(vc3Cell, vc3Cell + Vector3i(0, 1, 0))) else " "
+				var strDown := "v" if dicGridOpen.has(_pair_key(vc3Cell, vc3Cell + Vector3i(0, -1, 0))) else " "
+				strRow += strUp + strMapChar + strDown
+				strRow += "--" if dicGridOpen.has(_pair_key(vc3Cell, vc3Cell + Vector3i(1, 0, 0))) else "  "
+				strUnder += " | " if dicGridOpen.has(_pair_key(vc3Cell, vc3Cell + Vector3i(0, 0, 1))) else "   "
+				strUnder += "  "
+			strText += "  " + strRow + "\n  " + strUnder + "\n"
+	return strText
